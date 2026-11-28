@@ -19,6 +19,11 @@ export type EventRow = {
   currency: string
   capacity: number | null
   status: 'draft' | 'published' | 'cancelled' | 'completed'
+  review_status?: 'pending_review' | 'approved' | 'declined' | null
+  submitted_at?: string | null
+  reviewed_at?: string | null
+  reviewed_by?: string | null
+  decline_reason?: string | null
   created_at: string
   updated_at: string
 }

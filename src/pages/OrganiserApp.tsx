@@ -5,7 +5,7 @@ import { NodaraLogo } from '../components/NodaraLogo'
 import '../Organiser.css'
 import { supabase, supabaseConfigError } from '../lib/supabase'
 import { signIn, signOut, signUp } from '../services/authService'
-import { cancelEvent, createEvent, getEventById, getMyEventDashboard, getMyEventPage, publishEvent, updateEvent } from '../services/eventService'
+import { cancelEvent, createEvent, getEventById, getEventEditorData, getMyEventDashboard, getMyEventPage, publishEvent, resubmitDeclinedEvent, updateEvent } from '../services/eventService'
 import type { EventStatus, EventWriteInput } from '../services/eventService'
 import type { EventRow } from '../types/database'
 import { checkInTicket, getEventAttendees, getEventAttendeeRefunds, getOrganiserTicketTypes, getTicketChainInfo, removeTicketType, saveTicketType } from '../services/bookingService'
@@ -141,7 +141,7 @@ function authError(message: string) {
 
 function DashboardPage({ navigate }: { navigate: NavigateFunction }) {
   const [events, setEvents] = useState<EventRow[]>([])
-  const [counts, setCounts] = useState<{ total: number; published: number; draft: number; cancelled: number } | null>(null)
+  const [counts, setCounts] = useState<{ total: number; published: number; draft: number; cancelled: number; pendingReview: number; declined: number } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -154,6 +154,8 @@ function DashboardPage({ navigate }: { navigate: NavigateFunction }) {
     { label: 'Total events', value: counts?.total ?? 0, className: 'stat-neutral' },
     { label: 'Published', value: counts?.published ?? 0, className: 'stat-published' },
     { label: 'Drafts', value: counts?.draft ?? 0, className: 'stat-draft' },
+    { label: 'Pending review', value: counts?.pendingReview ?? 0, className: 'stat-draft' },
+    { label: 'Declined', value: counts?.declined ?? 0, className: 'stat-cancelled' },
     { label: 'Cancelled', value: counts?.cancelled ?? 0, className: 'stat-cancelled' },
   ]
   return <>
@@ -198,18 +200,29 @@ function EventTable({ events, navigate, onChanged }: { events: EventRow[]; navig
   const [busyId, setBusyId] = useState('')
   const [actionError, setActionError] = useState('')
   const action = async (event: EventRow, kind: 'publish' | 'cancel') => {
-    const text = kind === 'publish' ? `Publish “${event.title}”? It will appear in public discovery.` : `Cancel “${event.title}”? It will no longer be available publicly.`
+    const text = kind === 'publish' ? `Submit “${event.title}” for administrator review? It will stay private until approved.` : `Cancel “${event.title}”? It will no longer be available publicly.`
     if (!window.confirm(text)) return
     setBusyId(event.id); setActionError('')
-    const result = kind === 'publish' ? await publishEvent(event.id) : await cancelEvent(event.id)
+    const result = kind === 'publish' ? event.review_status === 'declined' ? await resubmitDeclinedEvent(event.id) : await publishEvent(event.id) : await cancelEvent(event.id)
     setBusyId('')
     if (result.error) setActionError(result.error)
     else onChanged?.()
   }
-  return <div className="event-table-wrap">{actionError && <div className="form-error table-error" role="alert">{actionError}</div>}<table className="event-table"><thead><tr><th>Event</th><th>Status</th><th>Start date</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{events.map(event => <tr key={event.id}><td><button className="table-event-name" onClick={() => navigate(`/organiser/events/${event.id}`)}>{event.title}</button><span className="table-event-meta">{event.location}, {event.country} · {event.category}</span></td><td><StatusBadge status={event.status}/></td><td>{formatDate(event.start_date)}</td><td>{formatDate(event.updated_at)}</td><td><div className="table-actions"><button onClick={() => navigate(`/organiser/events/${event.id}/edit`)}>Edit</button>{event.status === 'draft' && <button className="action-publish" disabled={busyId === event.id} onClick={() => void action(event, 'publish')}>{busyId === event.id ? '…' : 'Publish'}</button>}{(event.status === 'published' || event.status === 'draft') && <button className="action-cancel" disabled={busyId === event.id} onClick={() => void action(event, 'cancel')}>{busyId === event.id ? '…' : 'Cancel'}</button>}</div></td></tr>)}</tbody></table><div className="event-card-list">{events.map(event => <article className="event-mobile-card" key={event.id}><div className="mobile-event-top"><div><button className="table-event-name" onClick={() => navigate(`/organiser/events/${event.id}`)}>{event.title}</button><span className="table-event-meta">{event.location}, {event.country}</span></div><StatusBadge status={event.status}/></div><div className="mobile-event-date">Starts {formatDate(event.start_date)} · Updated {formatDate(event.updated_at)}</div><div className="table-actions"><button onClick={() => navigate(`/organiser/events/${event.id}/edit`)}>Edit event</button>{event.status === 'draft' && <button className="action-publish" disabled={busyId === event.id} onClick={() => void action(event, 'publish')}>Publish</button>}{(event.status === 'published' || event.status === 'draft') && <button className="action-cancel" disabled={busyId === event.id} onClick={() => void action(event, 'cancel')}>Cancel</button>}</div></article>)}</div></div>
+  return <div className="event-table-wrap">{actionError && <div className="form-error table-error" role="alert">{actionError}</div>}<table className="event-table"><thead><tr><th>Event</th><th>Status</th><th>Start date</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{events.map(event => <tr key={event.id}><td><button className="table-event-name" onClick={() => navigate(`/organiser/events/${event.id}`)}>{event.title}</button><span className="table-event-meta">{event.location}, {event.country} · {event.category}</span></td><td><StatusBadge status={event.status} reviewStatus={event.review_status}/></td><td>{formatDate(event.start_date)}</td><td>{formatDate(event.updated_at)}</td><td><div className="table-actions"><button onClick={() => navigate(`/organiser/events/${event.id}/edit`)}>Edit</button>{event.status === 'draft' && event.review_status !== 'pending_review' && <button className="action-publish" disabled={busyId === event.id} onClick={() => void action(event, 'publish')}>{busyId === event.id ? '…' : 'Submit for review'}</button>}{(event.status === 'published' || event.status === 'draft') && <button className="action-cancel" disabled={busyId === event.id} onClick={() => void action(event, 'cancel')}>{busyId === event.id ? '…' : 'Cancel'}</button>}</div></td></tr>)}</tbody></table><div className="event-card-list">{events.map(event => <article className="event-mobile-card" key={event.id}><div className="mobile-event-top"><div><button className="table-event-name" onClick={() => navigate(`/organiser/events/${event.id}`)}>{event.title}</button><span className="table-event-meta">{event.location}, {event.country}</span></div><StatusBadge status={event.status} reviewStatus={event.review_status}/></div><div className="mobile-event-date">Starts {formatDate(event.start_date)} · Updated {formatDate(event.updated_at)}</div><div className="table-actions"><button onClick={() => navigate(`/organiser/events/${event.id}/edit`)}>Edit event</button>{event.status === 'draft' && event.review_status !== 'pending_review' && <button className="action-publish" disabled={busyId === event.id} onClick={() => void action(event, 'publish')}>Submit for review</button>}{(event.status === 'published' || event.status === 'draft') && <button className="action-cancel" disabled={busyId === event.id} onClick={() => void action(event, 'cancel')}>Cancel</button>}</div></article>)}</div></div>
 }
 
-function StatusBadge({ status }: { status: EventStatus }) { return <span className={`status-badge status-${status}`}>{statusLabels[status]}</span> }
+function StatusBadge({ status, reviewStatus }: { status: EventStatus; reviewStatus?: EventRow['review_status'] }) {
+  const label = status === 'cancelled' || status === 'completed' ? statusLabels[status]
+    : reviewStatus === 'pending_review' ? 'Pending review'
+    : reviewStatus === 'declined' ? 'Declined'
+      : reviewStatus === 'approved' ? 'Approved'
+        : statusLabels[status]
+  const className = status === 'cancelled' || status === 'completed' ? `status-${status}`
+    : reviewStatus === 'pending_review' ? 'status-review-pending'
+    : reviewStatus === 'declined' ? 'status-review-declined'
+      : reviewStatus === 'approved' ? 'status-review-approved' : `status-${status}`
+  return <span className={`status-badge ${className}`}>{label}</span>
+}
 
 function EmptyEvents({ navigate, title, text }: { navigate: NavigateFunction; title: string; text: string }) {
   return <div className="organiser-empty"><span className="empty-diamond">✳</span><h3>{title}</h3><p>{text}</p><RouteButton navigate={navigate} to="/organiser/events/new" className="organiser-button organiser-button-primary">Create an event</RouteButton></div>
@@ -392,18 +405,24 @@ function CheckInPage({ eventId, navigate }: { eventId: string; navigate: Navigat
 
 function EventDetailPage({ eventId, navigate }: { eventId: string; navigate: NavigateFunction }) {
   const [event, setEvent] = useState<EventRow | null>(null)
+  const [revisionStatus, setRevisionStatus] = useState<{ status: string; decline_reason: string | null; submitted_at: string | null } | null>(null)
+  const [reviewHistory, setReviewHistory] = useState<{ action: string; reason: string | null; created_at: string; previous_status: string | null; new_status: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [imageFailed, setImageFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     let active = true
-    getEventById(eventId).then(result => { if (active) { setEvent(result.event); setError(result.error ?? ''); setLoading(false) } })
+    Promise.all([
+      getEventById(eventId),
+      supabase?.from('event_revisions').select('status,decline_reason,submitted_at').eq('event_id', eventId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      supabase?.from('event_review_history').select('action,reason,created_at,previous_status,new_status').eq('event_id', eventId).order('created_at', { ascending: false }).limit(20),
+    ]).then(([result, revision, history]) => { if (active) { setEvent(result.event); setError(result.error ?? ''); setRevisionStatus(revision?.data ?? null); setReviewHistory(history?.data ?? []); setLoading(false) } })
     return () => { active = false }
   }, [eventId])
   const changeStatus = async (status: 'published' | 'cancelled') => {
     if (!event) return
-    const prompt = status === 'published' ? `Publish “${event.title}” to public discovery?` : `Cancel “${event.title}”? Visitors will no longer see it as available.`
+    const prompt = status === 'published' ? `Submit “${event.title}” for administrator review? It will stay private until approved.` : `Cancel “${event.title}”? Visitors will no longer see it as available.`
     if (!window.confirm(prompt)) return
     setBusy(true)
     const result = status === 'published' ? await publishEvent(event.id) : await cancelEvent(event.id)
@@ -413,7 +432,14 @@ function EventDetailPage({ eventId, navigate }: { eventId: string; navigate: Nav
   }
   if (loading) return <LoadingState label="Loading event details…"/>
   if (!event) return <div className="organiser-empty"><h2>Event unavailable</h2><p>{error || 'This event does not exist or is not in your organiser workspace.'}</p><RouteButton navigate={navigate} to="/organiser/events">Back to my events</RouteButton></div>
-  return <><div className="detail-back"><button onClick={() => navigate('/organiser/events')}>← My events</button><StatusBadge status={event.status}/></div><div className="organiser-detail-grid"><section className="organiser-panel event-detail-panel"><img className="event-detail-cover" src={imageFailed || !event.cover_image ? fallbackImage : event.cover_image} onError={() => setImageFailed(true)} alt="Event cover"/><span className="tiny-label">{event.category.toUpperCase()} · {event.country.toUpperCase()}</span><h1>{event.title}</h1>{event.short_description && <p className="detail-summary">{event.short_description}</p>}<p className="detail-description">{event.description}</p><div className="detail-meta-grid"><DetailMeta label="City" value={event.location}/><DetailMeta label="Venue" value={event.venue || 'Not provided'}/><DetailMeta label="Address" value={event.address || 'Not provided'}/><DetailMeta label="Start" value={formatDateTime(event.start_date)}/><DetailMeta label="End" value={event.end_date ? formatDateTime(event.end_date) : 'Not provided'}/><DetailMeta label="Capacity" value={event.capacity ? String(event.capacity) : 'Unlimited'}/><DetailMeta label="Ticket price" value={event.price === 0 ? 'Free' : `${event.currency} ${Number(event.price).toFixed(2)}`}/></div></section><aside className="organiser-panel detail-side-panel"><h2>Event controls</h2><p>Created {formatDate(event.created_at)}<br/>Updated {formatDate(event.updated_at)}</p><RouteButton navigate={navigate} to={`/organiser/events/${event.id}/edit`} className="organiser-button organiser-button-primary full-width">Edit event</RouteButton><RouteButton navigate={navigate} to={`/organiser/events/${event.id}/analytics`} className="organiser-button full-width">Event analytics</RouteButton><RouteButton navigate={navigate} to={`/organiser/events/${event.id}/attendees`} className="organiser-button full-width">View attendees</RouteButton><RouteButton navigate={navigate} to={`/organiser/events/${event.id}/check-in`} className="organiser-button full-width">Open check-in</RouteButton>{event.status === 'draft' && <button className="organiser-button full-width" disabled={busy} onClick={() => void changeStatus('published')}>{busy ? 'Updating…' : 'Publish event'}</button>}{(event.status === 'published' || event.status === 'draft') && <button className="organiser-button button-danger full-width" disabled={busy} onClick={() => void changeStatus('cancelled')}>{busy ? 'Updating…' : 'Cancel event'}</button>}{error && <div className="form-error">{error}</div>}</aside></div><TicketTypesEditor eventId={event.id}/></>
+  return <><div className="detail-back"><button onClick={() => navigate('/organiser/events')}>← My events</button><StatusBadge status={event.status} reviewStatus={event.review_status}/></div>
+    {event.review_status === 'pending_review' && <div className="form-pending" role="status">Your event is currently being reviewed by the NODARA administration team. It will appear on NODARA after approval.</div>}
+    {event.review_status === 'approved' && event.status === 'published' && <div className="form-success" role="status">Congratulations! Your event has been approved and is now published on NODARA.</div>}
+    {revisionStatus?.status === 'draft' && <div className="form-pending" role="status">Your changes are saved as a private draft. The current approved event remains public until a revision is submitted and approved.</div>}
+    {revisionStatus?.status === 'pending_review' && <div className="form-pending" role="status">Your event changes are under review. The previously approved version remains public while the new version is reviewed.</div>}
+    {revisionStatus?.status === 'declined' && <div className="form-error" role="status"><strong>Your event revision was declined.</strong>{revisionStatus.decline_reason && <p>Administrator feedback: {revisionStatus.decline_reason}</p>}<p>The previously approved version remains public. Edit and submit another revision when ready.</p></div>}
+    {event.review_status === 'declined' && <div className="form-error" role="status"><strong>Your event submission was declined.</strong>{event.decline_reason && <p>Administrator feedback: {event.decline_reason}</p>}<p>Edit the event details, then resubmit it for review.</p><button className="organiser-button" disabled={busy} onClick={() => void resubmitDeclinedEvent(event.id).then(result => { if (result.error) setError(result.error); else if (result.event) { setEvent(result.event); setError('') } })}>{busy ? 'Submitting…' : 'Resubmit for review'}</button></div>}
+    <div className="organiser-detail-grid"><section className="organiser-panel event-detail-panel"><img className="event-detail-cover" src={imageFailed || !event.cover_image ? fallbackImage : event.cover_image} onError={() => setImageFailed(true)} alt="Event cover"/><span className="tiny-label">{event.category.toUpperCase()} · {event.country.toUpperCase()}</span><h1>{event.title}</h1>{event.short_description && <p className="detail-summary">{event.short_description}</p>}<p className="detail-description">{event.description}</p><div className="detail-meta-grid"><DetailMeta label="City" value={event.location}/><DetailMeta label="Venue" value={event.venue || 'Not provided'}/><DetailMeta label="Address" value={event.address || 'Not provided'}/><DetailMeta label="Start" value={formatDateTime(event.start_date)}/><DetailMeta label="End" value={event.end_date ? formatDateTime(event.end_date) : 'Not provided'}/><DetailMeta label="Capacity" value={event.capacity ? String(event.capacity) : 'Unlimited'}/><DetailMeta label="Ticket price" value={event.price === 0 ? 'Free' : `${event.currency} ${Number(event.price).toFixed(2)}`}/></div></section><aside className="organiser-panel detail-side-panel"><h2>Event controls</h2><p>Created {formatDate(event.created_at)}<br/>Updated {formatDate(event.updated_at)}</p>{reviewHistory.length > 0 && <section className="organiser-review-history"><h3>Review history</h3>{reviewHistory.map((item,index) => <article key={`${item.created_at}-${index}`}><strong>{item.action.replace('_',' ')}</strong><small>{formatDate(item.created_at)} · {item.previous_status ?? 'new'} → {item.new_status}</small>{item.reason && <p>{item.reason}</p>}</article>)}</section>}<RouteButton navigate={navigate} to={`/organiser/events/${event.id}/edit`} className="organiser-button organiser-button-primary full-width">Edit event</RouteButton><RouteButton navigate={navigate} to={`/organiser/events/${event.id}/analytics`} className="organiser-button full-width">Event analytics</RouteButton><RouteButton navigate={navigate} to={`/organiser/events/${event.id}/attendees`} className="organiser-button full-width">View attendees</RouteButton><RouteButton navigate={navigate} to={`/organiser/events/${event.id}/check-in`} className="organiser-button full-width">Open check-in</RouteButton>{event.status === 'draft' && event.review_status !== 'pending_review' && event.review_status !== 'declined' && <button className="organiser-button full-width" disabled={busy} onClick={() => void changeStatus('published')}>{busy ? 'Submitting…' : 'Submit for review'}</button>}{(event.status === 'published' || event.status === 'draft') && <button className="organiser-button button-danger full-width" disabled={busy} onClick={() => void changeStatus('cancelled')}>{busy ? 'Updating…' : 'Cancel event'}</button>}{error && <div className="form-error">{error}</div>}</aside></div><TicketTypesEditor eventId={event.id}/></>
 }
 
 function DetailMeta({ label, value }: { label: string; value: string }) { return <div><small>{label}</small><strong>{value}</strong></div> }
@@ -475,7 +501,7 @@ function EventFormPage({ eventId, navigate }: { eventId?: string; navigate: Navi
   useEffect(() => {
     if (!eventId) return
     let active = true
-    getEventById(eventId).then(result => { if (active) { setEvent(result.event); setLoadError(result.error ?? ''); setLoading(false) } })
+    getEventEditorData(eventId).then(result => { if (active) { setEvent(result.event); setLoadError(result.error ?? ''); setLoading(false) } })
     return () => { active = false }
   }, [eventId])
   if (loading) return <LoadingState label="Loading event for editing…"/>
@@ -520,7 +546,7 @@ function EventForm({ event, initial, navigate }: { event: EventRow | null; initi
     const submitter = (formEvent.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
     const intent = (submitter?.value || 'draft') as 'draft' | 'published' | 'preserve'
     const nextStatus: EventStatus = intent === 'preserve' ? (event?.status ?? 'draft') : intent
-    if (nextStatus === 'published' && event?.status !== 'published' && !window.confirm('Publish this event now? It will become visible in public discovery.')) return
+    if (nextStatus === 'published' && (event?.review_status !== 'approved') && !window.confirm('Submit this event for administrator review? It will remain private until approved.')) return
     if (nextStatus === 'draft' && event?.status === 'published' && !window.confirm('Save as draft? This will remove the event from public discovery.')) return
     const input: EventWriteInput = {
       title: values.title.trim(), short_description: values.short_description.trim(), description: values.description.trim(),
@@ -530,13 +556,13 @@ function EventForm({ event, initial, navigate }: { event: EventRow | null; initi
       source_url: values.source_url.trim() || null, registration_url: values.registration_url.trim() || null,
     }
     setSaving(true)
-    const result = event ? await updateEvent(event.id, input) : await createEvent(input)
+    const result = event ? await updateEvent(event.id, input, { submitForReview: intent === 'published' }) : await createEvent(input)
     setSaving(false)
     if (result.error) { setError(result.error); return }
     if (result.event) navigate(`/organiser/events/${result.event.id}`)
   }
   return <>
-    <div className="detail-back"><button onClick={() => navigate(event ? `/organiser/events/${event.id}` : '/organiser/events')}>← {event ? 'Back to event' : 'My events'}</button>{event && <StatusBadge status={event.status}/>}</div>
+    <div className="detail-back"><button onClick={() => navigate(event ? `/organiser/events/${event.id}` : '/organiser/events')}>← {event ? 'Back to event' : 'My events'}</button>{event && <StatusBadge status={event.status} reviewStatus={event.review_status}/>}</div>
     <PageHeading eyebrow={event ? 'EVENT EDITOR' : 'NEW EXPERIENCE'} title={event ? 'Edit event' : 'Create an event'} description="Share the details people need to make this experience part of their plans."/>
     {!event && <EventWebpageImporter onDraft={draft => setValues(current => ({ ...current, ...draft }))}/>}
     <form className="organiser-form" onSubmit={event => void save(event)}>
@@ -547,8 +573,8 @@ function EventForm({ event, initial, navigate }: { event: EventRow | null; initi
       <section className="organiser-panel form-section"><FormSectionTitle number="05" title="Cover image" note="Paste a public HTTPS image URL. Uploads are not enabled."/><label className="cover-url-field">Cover image URL<input type="url" value={values.cover_image} onChange={event => { update('cover_image', event.target.value); setImageFailed(false) }} placeholder="https://example.com/event-cover.jpg"/></label>{values.cover_image && !validImageUrl(values.cover_image) && <div className="input-hint image-validation">Use a secure HTTPS URL to preview this image.</div>}<div className="cover-preview">{values.cover_image && validImageUrl(values.cover_image) ? <img src={imageFailed ? fallbackImage : values.cover_image} onError={() => setImageFailed(true)} alt="Cover preview"/> : <img src={fallbackImage} alt="Default event cover preview"/>}<div><span className="tiny-label">PREVIEW</span><strong>{values.title || 'Your event title'}</strong><small>{values.location || 'City'}{values.country ? `, ${values.country}` : ''}</small>{imageFailed && <small className="form-error">Couldn’t load this image. Showing the fallback preview.</small>}</div></div></section>
       <section className="organiser-panel form-section"><FormSectionTitle number="06" title="Public source and registration" note="Optional links appear on the public event page."/><div className="form-grid"><label>Source webpage URL<input type="url" value={values.source_url} onChange={event => update('source_url', event.target.value)} maxLength={2048} placeholder="https://organiser.example/event"/></label><label>Official registration URL<input type="url" value={values.registration_url} onChange={event => update('registration_url', event.target.value)} maxLength={2048} placeholder="https://organiser.example/register"/></label></div></section>
       {error && <div className="form-error form-submit-error" role="alert">{error}</div>}
-      <div className="form-actions"><button className="organiser-button" type="submit" name="intent" value={event?.status === 'published' || event?.status === 'cancelled' || event?.status === 'completed' ? 'preserve' : 'draft'} disabled={saving}>{saving ? 'Saving…' : event ? 'Save changes' : 'Save as draft'}</button>{event?.status !== 'cancelled' && event?.status !== 'completed' && <button className="organiser-button organiser-button-primary" type="submit" name="intent" value="published" disabled={saving}>{saving ? 'Saving…' : event?.status === 'published' ? 'Save and publish' : 'Publish event'} <span>→</span></button>}</div>
-      <p className="form-footnote">Publishing makes the event visible in public discovery. Save a draft to keep it private.</p>
+      <div className="form-actions"><button className="organiser-button" type="submit" name="intent" value={event?.status === 'published' || event?.status === 'cancelled' || event?.status === 'completed' ? 'preserve' : 'draft'} disabled={saving}>{saving ? 'Saving…' : event ? 'Save changes' : 'Save as draft'}</button>{event?.status !== 'cancelled' && event?.status !== 'completed' && event?.review_status !== 'pending_review' && <button className="organiser-button organiser-button-primary" type="submit" name="intent" value="published" disabled={saving}>{saving ? 'Submitting…' : event?.review_status === 'approved' ? 'Submit changes for review' : 'Submit for review'} <span>→</span></button>}</div>
+      <p className="form-footnote">Submitted events remain private until an administrator approves them. Save as draft to continue editing privately.</p>
     </form>
   </>
 }

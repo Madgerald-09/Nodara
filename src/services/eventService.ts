@@ -35,19 +35,44 @@ export async function createEvent(input: EventWriteInput): Promise<EventMutation
   const { userId, error: authError } = await requireUserId()
   if (!userId) return { event: null, error: authError }
   const slugBase = input.title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 72) || 'experience'
-  const payload = { ...input, organizer_id: userId, slug: `${slugBase}-${crypto.randomUUID().slice(0, 8)}` }
+  const shouldSubmit = input.status === 'published'
+  const payload = { ...input, status: shouldSubmit ? 'draft' as const : input.status, organizer_id: userId, slug: `${slugBase}-${crypto.randomUUID().slice(0, 8)}` }
   const { data, error } = await supabase.from('events').insert(payload).select('*').single()
-  return { event: data as EventRow | null, error: error?.message ?? null }
+  if (error || !data) return { event: null, error: error?.message ?? 'Event could not be saved.' }
+  if (!shouldSubmit) return { event: data as EventRow, error: null }
+  const { data: submitted, error: submitError } = await supabase.rpc('submit_event_for_review', { p_event_id: data.id, p_resubmission: false })
+  return { event: (submitted as EventRow | null) ?? data as EventRow, error: submitError?.message ?? null }
 }
 
-export async function updateEvent(eventId: string, updates: Partial<EventWriteInput>): Promise<EventMutationResult> {
+export async function updateEvent(eventId: string, updates: Partial<EventWriteInput>, options: { submitForReview?: boolean } = {}): Promise<EventMutationResult> {
   if (!supabase) return { event: null, error: 'Supabase is not configured.' }
   const { userId, error: authError } = await requireUserId()
   if (!userId) return { event: null, error: authError }
-  const { data, error } = await supabase.from('events').update(updates).eq('id', eventId).eq('organizer_id', userId).select('*').maybeSingle()
+  const shouldSubmit = options.submitForReview ?? updates.status === 'published'
+  const { data: current, error: currentError } = await supabase.from('events').select('*').eq('id', eventId).eq('organizer_id', userId).maybeSingle()
+  if (currentError || !current) return { event: null, error: currentError?.message ?? 'Event not found or you do not have permission to manage it.' }
+  if (current.review_status === 'pending_review') return { event: null, error: 'This event is already awaiting administrator review.' }
+  const resubmission = current.review_status === 'declined'
+  if (current.status === 'published' && updates.status !== 'cancelled'
+    && (current.review_status === 'approved' || current.review_status === null)) {
+    const payload = { ...updates }
+    delete payload.status
+    const { error: revisionError } = await supabase.rpc('save_event_revision', {
+      p_event_id: eventId,
+      p_payload: payload,
+      p_submit: shouldSubmit,
+    })
+    if (revisionError) return { event: null, error: revisionError.message }
+    return { event: current as EventRow, error: null }
+  }
+  const contentUpdates = { ...updates }
+  delete contentUpdates.status
+  const { data, error } = await supabase.from('events').update(shouldSubmit ? contentUpdates : updates).eq('id', eventId).eq('organizer_id', userId).select('*').maybeSingle()
   if (error) return { event: null, error: error.message }
   if (!data) return { event: null, error: 'Event not found or you do not have permission to manage it.' }
-  return { event: data as EventRow, error: null }
+  if (!shouldSubmit) return { event: data as EventRow, error: null }
+  const { data: submitted, error: submitError } = await supabase.rpc('submit_event_for_review', { p_event_id: eventId, p_resubmission: resubmission })
+  return { event: (submitted as EventRow | null) ?? data as EventRow, error: submitError?.message ?? null }
 }
 
 const ORGANISER_EVENT_PAGE_SIZE = 25
@@ -72,14 +97,16 @@ export async function getMyEventDashboard() {
     if (status) query = query.eq('status', status)
     return query
   }
-  const [all, published, draft, cancelled, recent] = await Promise.all([
-    countQuery(), countQuery('published'), countQuery('draft'), countQuery('cancelled'),
+  const [all, published, draft, cancelled, pendingReview, declined, recent] = await Promise.all([
+    countQuery(), countQuery('published'), countQuery('draft').is('review_status', null), countQuery('cancelled'),
+    supabase.from('events').select('id', { count: 'exact', head: true }).eq('organizer_id', userId).eq('review_status', 'pending_review'),
+    supabase.from('events').select('id', { count: 'exact', head: true }).eq('organizer_id', userId).eq('review_status', 'declined'),
     supabase.from('events').select('*').eq('organizer_id', userId).order('created_at', { ascending: false }).limit(5),
   ])
-  const failure = [all, published, draft, cancelled, recent].find(result => result.error)?.error
+  const failure = [all, published, draft, cancelled, pendingReview, declined, recent].find(result => result.error)?.error
   return {
     events: (recent.data ?? []) as EventRow[],
-    counts: failure ? null : { total: all.count ?? 0, published: published.count ?? 0, draft: draft.count ?? 0, cancelled: cancelled.count ?? 0 },
+    counts: failure ? null : { total: all.count ?? 0, published: published.count ?? 0, draft: draft.count ?? 0, cancelled: cancelled.count ?? 0, pendingReview: pendingReview.count ?? 0, declined: declined.count ?? 0 },
     error: failure?.message ?? null,
   }
 }
@@ -94,8 +121,31 @@ export async function getEventById(eventId: string): Promise<EventMutationResult
   return { event: data as EventRow, error: null }
 }
 
+export async function getEventEditorData(eventId: string): Promise<EventMutationResult> {
+  const result = await getEventById(eventId)
+  if (!supabase || result.error || !result.event) return result
+  const event = result.event
+  if (event.status !== 'published' || (event.review_status !== 'approved' && event.review_status !== null)) return result
+  const { data, error } = await supabase.from('event_revisions').select('payload,status').eq('event_id', eventId)
+    .in('status', ['draft','declined']).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  if (error) return { event, error: error.message }
+  return data ? { event: { ...event, ...(data.payload as Partial<EventRow>) }, error: null } : result
+}
+
 export async function publishEvent(eventId: string) {
-  return updateEvent(eventId, { status: 'published' })
+  if (!supabase) return { event: null, error: 'Supabase is not configured.' }
+  const { userId, error } = await requireUserId()
+  if (!userId) return { event: null, error }
+  const { data, error: submitError } = await supabase.rpc('submit_event_for_review', { p_event_id: eventId, p_resubmission: false })
+  return { event: data as EventRow | null, error: submitError?.message ?? null }
+}
+
+export async function resubmitDeclinedEvent(eventId: string) {
+  if (!supabase) return { event: null, error: 'Supabase is not configured.' }
+  const { userId, error } = await requireUserId()
+  if (!userId) return { event: null, error }
+  const { data, error: submitError } = await supabase.rpc('submit_event_for_review', { p_event_id: eventId, p_resubmission: true })
+  return { event: data as EventRow | null, error: submitError?.message ?? null }
 }
 
 export async function cancelEvent(eventId: string) {
