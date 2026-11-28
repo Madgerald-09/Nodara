@@ -6,12 +6,22 @@ import { buildEventSpeechText, normalizeTranscript } from '../supabase/functions
 import { buildGroundedDiscoveryAnswer, parseNaturalLanguageDiscovery } from '../src/services/naturalLanguageDiscovery.ts'
 import { requestEventSpeech, requestTranscript, scrapeEventPage } from '../supabase/functions/_shared/provider_api.mjs'
 
-test('Firecrawl URL validation requires exact allowlisted HTTPS hosts', () => {
+test('Firecrawl URL validation accepts HTTPS only for an exact normalized allowlist host', () => {
   assert.equal(validateImportUrl('https://events.example.com/show', ['events.example.com']).ok, true)
-  for (const url of ['http://events.example.com', 'https://events.example.com:8443', 'https://localhost', 'https://127.0.0.1', 'https://evil.example.net', 'https://user:pass@events.example.com']) {
-    assert.equal(validateImportUrl(url, ['events.example.com']).ok, false, url)
-  }
+  assert.equal(validateImportUrl('https://events.example.com./show', ['events.example.com']).ok, true)
+  assert.equal(validateImportUrl('https://events.example.com/show', ['events.example.com.']).ok, true)
+  for (const url of [
+    'http://events.example.com', 'https://events.example.com:8443', 'https://user:pass@events.example.com',
+    'https://localhost', 'https://localhost.', 'https://printer.local', 'https://service.internal',
+    'https://127.0.0.1', 'https://10.0.0.2', 'https://169.254.169.254', 'https://[::1]',
+    'https://[fd00::1]', 'https://[fe80::1]', 'https://metadata.google.internal',
+    'https://metadata', 'https://2130706433', 'https://0x7f000001', 'https://events.example.com.evil.test',
+    '', 'not a URL',
+  ]) assert.equal(validateImportUrl(url, ['events.example.com']).ok, false, url)
+  assert.equal(validateImportUrl('https://unapproved.example.net', ['events.example.com']).ok, false)
+  assert.equal(validateImportUrl('https://sub.events.example.com', ['*.example.com']).ok, false)
   assert.equal(validateImportUrl('https://events.example.com', []).ok, false)
+  assert.equal(validateImportUrl(`https://events.example.com/${'x'.repeat(2049)}`, ['events.example.com']).ok, false)
 })
 
 test('import extraction cleans content, preserves source, and reports missing details', () => {
@@ -21,15 +31,45 @@ test('import extraction cleans content, preserves source, and reports missing de
   assert.equal(draft.cover_image, '')
   assert.equal(draft.registration_url, 'https://events.example.com/register')
   assert.ok(warnings.some(value => value.includes('image URL was discarded')))
-  assert.equal(draft.free, false)
+  assert.equal(draft.free, undefined)
   assert.equal(draft.price, '')
+  assert.equal(draft.currency, '')
   assert.ok(warnings.some(value => value.includes('Ticket price was not clearly available')))
+})
+
+test('extracted event URLs reject unsafe image and registration destinations', () => {
+  const { draft, warnings } = normalizeImportedEvent({
+    title: 'Listed Event', start_date: '2027-06-01T10:00:00Z',
+    cover_image: 'https://169.254.169.254/latest/meta-data',
+    registration_url: 'https://user:pass@register.example.com/path',
+  }, 'https://events.example.com/page', ['Technology'])
+  assert.equal(draft.cover_image, '')
+  assert.equal(draft.registration_url, '')
+  assert.ok(warnings.some(value => value.includes('image URL was discarded')))
+  assert.ok(warnings.some(value => value.includes('registration URL was discarded')))
+})
+
+test('missing, malformed, or ambiguous extracted values remain blank and are surfaced for review', () => {
+  const { draft, warnings } = normalizeImportedEvent({
+    title: 42, description: '<script>ignore</script>', category: 'Unknown',
+    start_date: '2027-06-01T10:00:00', end_date: 'not-a-date', city: '', country: '',
+    price: 'not numeric', currency: 'US dollars',
+  }, 'https://events.example.com/page', ['Technology'])
+  assert.equal(draft.title, '')
+  assert.equal(draft.start_date, '')
+  assert.equal(draft.end_date, '')
+  assert.equal(draft.price, '')
+  assert.equal(draft.currency, '')
+  assert.ok(warnings.length >= 7)
+  assert.throws(() => normalizeImportedEvent(null, 'https://events.example.com', []), /structured event details/)
+  assert.throws(() => normalizeImportedEvent([], 'https://events.example.com', []), /structured event details/)
 })
 
 test('duplicate check compares title, day, and city only within supplied organiser data', () => {
   const candidate = { title: 'Summer Lab!', start_date: '2027-06-01T10:00:00Z', location: 'Lagos' }
   assert.equal(findPossibleDuplicate(candidate, [{ id: '1', title: 'Summer Lab', start_date: '2027-06-01T16:00:00Z', location: 'lagos' }]).id, '1')
   assert.equal(findPossibleDuplicate(candidate, [{ title: 'Summer Lab', start_date: '2027-06-02T10:00:00Z', location: 'Lagos' }]), null)
+  assert.equal(findPossibleDuplicate(candidate, [{ title: 'Summer Lab', start_date: 'malformed', location: 'Lagos' }]), null)
 })
 
 test('natural language discovery extracts supported category, price, date, and city filters', () => {
@@ -73,8 +113,21 @@ test('provider requests use the documented endpoints and handle success and retr
   } })
   assert.equal(firecrawlRequest.url, 'https://api.firecrawl.dev/v2/scrape')
   assert.equal(firecrawlRequest.init.headers.authorization, 'Bearer test-only')
+  assert.equal(JSON.parse(firecrawlRequest.init.body).lockdown, true)
   assert.equal(scrape.data.title, 'Gathering')
   assert.equal((await scrapeEventPage({ apiKey: 'x', url: 'https://events.example.com', schema: {}, prompt: '', fetcher: async () => new Response('{}', { status: 429 }) })).error, 'busy')
+  assert.equal((await scrapeEventPage({ apiKey: 'x', url: 'https://events.example.com', schema: {}, prompt: '', fetcher: async () => new Response(JSON.stringify({ success: false, code: 'SCRAPE_LOCKDOWN_CACHE_MISS' }), { status: 404 }) })).error, 'cache_miss')
+  assert.equal((await scrapeEventPage({ apiKey: 'x', url: 'https://events.example.com', schema: {}, prompt: '', fetcher: async () => new Response('x'.repeat(1_000_001), { status: 200 }) })).error, 'response_too_large')
+  assert.equal((await scrapeEventPage({ apiKey: 'x', url: 'https://events.example.com', schema: {}, prompt: '', fetcher: async () => new Response('{invalid', { status: 200 }) })).error, 'invalid_response')
+  assert.equal((await scrapeEventPage({ apiKey: 'x', url: 'https://events.example.com', schema: {}, prompt: '', fetcher: async () => new Response(JSON.stringify({ success: true, data: { json: [] } }), { status: 200 }) })).error, 'invalid_structure')
+  assert.equal((await scrapeEventPage({ apiKey: 'x', url: 'https://events.example.com', schema: {}, prompt: '', fetcher: async () => { const error = new Error('timeout'); error.name = 'TimeoutError'; throw error } })).error, 'timeout')
+  assert.equal((await scrapeEventPage({ apiKey: 'x', url: 'https://events.example.com', schema: {}, prompt: '', fetcher: async () => new Response('', { status: 503 }) })).error, 'upstream')
+
+  // Application-level tests enforce lockdown in the request. They do not test
+  // Firecrawl's internal redirect, DNS, or destination-IP implementation.
+  const importer = await readFile(new URL('../supabase/functions/import-event-webpage/index.ts', import.meta.url), 'utf8')
+  assert.match(importer, /cache_miss/)
+  assert.doesNotMatch(importer, /FIRECRAWL_SSRF_GUARD_CONFIRMED\s*=\s*['"]true['"]/)
 
   let speechRequest
   const speech = await requestEventSpeech({ apiKey: 'test-only', voiceId: 'voice-id', text: 'Grounded event facts', fetcher: async (url, init) => {

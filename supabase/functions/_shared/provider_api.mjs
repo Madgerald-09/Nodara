@@ -18,22 +18,32 @@ async function readBounded(response, maximum) {
 }
 
 export async function scrapeEventPage({ apiKey, url, schema, prompt, fetcher = fetch }) {
-  const response = await fetcher('https://api.firecrawl.dev/v2/scrape', {
+  let response
+  try { response = await fetcher('https://api.firecrawl.dev/v2/scrape', {
     method: 'POST', signal: AbortSignal.timeout(20000),
     headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ url, onlyMainContent: true, formats: [{ type: 'json', schema, prompt }] }),
-  })
+    // Firecrawl Lockdown is cache-only and explicitly makes no outbound
+    // connection to the supplied URL. Do not remove this security boundary.
+    body: JSON.stringify({ url, onlyMainContent: true, lockdown: true, formats: [{ type: 'json', schema, prompt }] }),
+  }) } catch (error) {
+    return { data: null, error: error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'upstream' }
+  }
   if (response.status === 429) return { data: null, error: 'busy' }
-  if (!response.ok) return { data: null, error: 'upstream' }
+  // Lockdown cache misses are documented as HTTP 404 with a provider error
+  // code; parse this bounded response to distinguish it from generic failures.
+  if (!response.ok && response.status !== 404) return { data: null, error: 'upstream' }
   let result
   try {
     const body = await readBounded(response, 1_000_000)
     if (!body) return { data: null, error: 'response_too_large' }
     result = JSON.parse(new TextDecoder().decode(body))
   } catch { return { data: null, error: 'invalid_response' } }
-  return result?.success && result?.data?.json
-    ? { data: result.data.json, error: null }
-    : { data: null, error: 'no_structured_data' }
+  if (result?.code === 'SCRAPE_LOCKDOWN_CACHE_MISS') return { data: null, error: 'cache_miss' }
+  if (!response.ok) return { data: null, error: 'upstream' }
+  const extracted = result?.data?.json
+  if (!result?.success || !extracted) return { data: null, error: 'no_structured_data' }
+  if (typeof extracted !== 'object' || Array.isArray(extracted)) return { data: null, error: 'invalid_structure' }
+  return { data: extracted, error: null }
 }
 
 export async function requestEventSpeech({ apiKey, voiceId, text, fetcher = fetch }) {

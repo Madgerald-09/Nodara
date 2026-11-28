@@ -1,13 +1,23 @@
-const blockedHost = /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.test|metadata\.google\.internal)$/i
+const blockedHost = /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.test|.*\.invalid|.*\.home\.arpa|.*\.lan|.*\.intranet|metadata(?:\.google)?\.internal|metadata\.google\.internal)$/i
+
+function isUnsafeHost(hostname) {
+  const host = String(hostname ?? '').toLowerCase().replace(/\.+$/, '')
+  // Reject all IP literals (including IPv6 and IPv4-mapped forms), single-label
+  // hostnames, and special-use/internal suffixes. URL.hostname canonicalizes
+  // many alternative numeric IPv4 spellings before this check.
+  return !host || !host.includes('.') || blockedHost.test(host) || host.includes(':')
+    || /^\d+(?:\.\d+){3}$/.test(host) || /^\[.*\]$/.test(host)
+}
+
+const normalizeAllowlistedHost = value => String(value ?? '').trim().toLowerCase().replace(/\.+$/, '')
 
 export function validateImportUrl(raw, allowedHosts) {
   if (typeof raw !== 'string' || raw.length > 2048) return { ok: false, error: 'Enter a valid public event webpage URL.' }
   let url
   try { url = new URL(raw) } catch { return { ok: false, error: 'Enter a valid public event webpage URL.' } }
-  const host = url.hostname.toLowerCase().replace(/\.$/, '')
-  const allowed = new Set((allowedHosts ?? []).map(item => String(item).trim().toLowerCase()).filter(Boolean))
-  if (url.protocol !== 'https:' || url.username || url.password || url.port || !host || blockedHost.test(host)
-      || host.includes(':') || /^\d+(?:\.\d+){3}$/.test(host) || !allowed.has(host)) {
+  const host = normalizeAllowlistedHost(url.hostname)
+  const allowed = new Set((allowedHosts ?? []).map(normalizeAllowlistedHost).filter(Boolean))
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || isUnsafeHost(host) || !allowed.has(host)) {
     return { ok: false, error: 'This HTTPS host is not on the organiser import allowlist.' }
   }
   return { ok: true, url: url.toString(), host }
@@ -20,9 +30,8 @@ const cleanText = (value, max) => typeof value === 'string'
 function safeHttps(value) {
   if (typeof value !== 'string' || !value.trim()) return ''
   try {
-    const u = new URL(value), host = u.hostname.toLowerCase().replace(/\.$/, '')
-    return u.protocol === 'https:' && !u.username && !u.password && !u.port && host.includes('.')
-      && !blockedHost.test(host) && !host.includes(':') && !/^\d+(?:\.\d+){3}$/.test(host) && !/^\d+$/.test(host)
+    const u = new URL(value), host = normalizeAllowlistedHost(u.hostname)
+    return u.protocol === 'https:' && !u.username && !u.password && !u.port && !isUnsafeHost(host)
       ? u.toString() : ''
   } catch { return '' }
 }
@@ -56,26 +65,29 @@ export function normalizeImportedEvent(raw, sourceUrl, allowedCategories) {
   if (!priceKnown) warnings.push('Ticket price was not clearly available. Confirm whether this event is free or paid in the form.')
   if (raw.cover_image && !image) warnings.push('The extracted image URL was discarded because it was not a safe HTTPS URL.')
   if (raw.registration_url && !registration) warnings.push('The registration URL was discarded because it was not a safe HTTPS URL.')
-  return {
-    draft: {
+  const draft = {
       title, short_description: description.slice(0, 240), description, category, country, location: city,
       venue, address: '', start_date: Number.isFinite(start.getTime()) ? start.toISOString() : '',
       end_date: end && Number.isFinite(end.getTime()) && end > start ? end.toISOString() : '',
       cover_image: image, registration_url: registration, source_url: sourceUrl,
-      free: priceKnown && extractedPrice === 0, price: priceKnown && extractedPrice > 0 ? String(extractedPrice) : priceKnown ? '0' : '', currency: currency || 'USD', capacity: '',
-    },
-    warnings,
+      // Unknown price data remains blank; no currency or free/paid choice is
+      // assigned until the organiser confirms it in the existing form.
+      price: priceKnown ? String(extractedPrice) : '', currency, capacity: '',
   }
+  if (priceKnown) draft.free = extractedPrice === 0
+  return { draft, warnings }
 }
 
 export function findPossibleDuplicate(candidate, events) {
   const title = String(candidate?.title ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
   if (!title) return null
-  const day = candidate?.start_date ? new Date(candidate.start_date).toISOString().slice(0, 10) : ''
+  const candidateDate = candidate?.start_date ? new Date(candidate.start_date) : null
+  const day = candidateDate && Number.isFinite(candidateDate.getTime()) ? candidateDate.toISOString().slice(0, 10) : ''
   const city = String(candidate?.location ?? '').toLowerCase().trim()
   return (events ?? []).find(event => {
     const otherTitle = String(event.title ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-    const otherDay = event.start_date ? new Date(event.start_date).toISOString().slice(0, 10) : ''
+    const eventDate = event.start_date ? new Date(event.start_date) : null
+    const otherDay = eventDate && Number.isFinite(eventDate.getTime()) ? eventDate.toISOString().slice(0, 10) : ''
     return otherTitle === title && day && day === otherDay && String(event.location ?? '').toLowerCase().trim() === city
   }) ?? null
 }

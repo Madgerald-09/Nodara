@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 
 type ImportedDraft = {
   title: string; short_description: string; description: string; category: string; country: string; location: string;
-  venue: string; address: string; start_date: string; end_date: string; free: boolean; price: string; currency: string;
+  venue: string; address: string; start_date: string; end_date: string; free?: boolean; price: string; currency: string;
   capacity: string; cover_image: string; source_url: string; registration_url: string
 }
 
