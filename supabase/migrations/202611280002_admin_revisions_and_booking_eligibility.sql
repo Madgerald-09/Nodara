@@ -352,47 +352,64 @@ $$;
 revoke all on function public.get_trending_event_ranks(text) from public, anon, authenticated;
 grant execute on function public.get_trending_event_ranks(text) to anon, authenticated, service_role;
 
-create or replace function public.set_community_event_highlight(p_community_id uuid,p_event_id uuid,p_featured boolean)
-returns void language plpgsql security definer set search_path = '' as $$
+-- These optional feature RPCs are updated only when their base migrations have
+-- actually produced the required objects. Production may have migration-ledger
+-- entries without those schema effects; don't install broken stubs.
+do $optional_functions$
 begin
-  if auth.uid() is null or not public.can_manage_community(p_community_id) then raise exception 'Community manager access required'; end if;
-  if p_featured then
-    if not exists(select 1 from public.events e where e.id=p_event_id and e.status='published'
-      and (e.review_status is null or e.review_status='approved') and e.start_date>now()) then
-      raise exception 'Only approved published upcoming events can be highlighted'; end if;
-    insert into public.community_event_highlights(community_id,event_id,added_by) values(p_community_id,p_event_id,auth.uid())
-      on conflict(community_id,event_id) do nothing;
-  else delete from public.community_event_highlights where community_id=p_community_id and event_id=p_event_id;
+  if pg_catalog.to_regclass('public.community_event_highlights') is not null
+    and pg_catalog.to_regprocedure('public.can_manage_community(uuid)') is not null then
+    execute $highlight_rpc$
+      create or replace function public.set_community_event_highlight(p_community_id uuid,p_event_id uuid,p_featured boolean)
+      returns void language plpgsql security definer set search_path = '' as $highlight_body$
+      begin
+        if auth.uid() is null or not public.can_manage_community(p_community_id) then raise exception 'Community manager access required'; end if;
+        if p_featured then
+          if not exists(select 1 from public.events e where e.id=p_event_id and e.status='published'
+            and (e.review_status is null or e.review_status='approved') and e.start_date>now()) then
+            raise exception 'Only approved published upcoming events can be highlighted'; end if;
+          insert into public.community_event_highlights(community_id,event_id,added_by) values(p_community_id,p_event_id,auth.uid())
+            on conflict(community_id,event_id) do nothing;
+        else delete from public.community_event_highlights where community_id=p_community_id and event_id=p_event_id;
+        end if;
+      end;
+      $highlight_body$;
+    $highlight_rpc$;
+    execute 'revoke all on function public.set_community_event_highlight(uuid,uuid,boolean) from public, anon';
+    execute 'grant execute on function public.set_community_event_highlight(uuid,uuid,boolean) to authenticated';
   end if;
-end;
-$$;
-revoke all on function public.set_community_event_highlight(uuid,uuid,boolean) from public, anon;
-grant execute on function public.set_community_event_highlight(uuid,uuid,boolean) to authenticated;
 
-create or replace function public.enqueue_due_event_reminders()
-returns integer language plpgsql security definer set search_path = '' as $$
-declare r record; v_count integer:=0; v_slot text;
-begin
-  if auth.role() is distinct from 'service_role' then raise exception 'Trusted reminder worker required'; end if;
-  for r in select distinct t.holder_user_id as user_id,e.id as event_id,e.title,e.start_date
-    from public.tickets t join public.bookings b on b.id=t.booking_id join public.events e on e.id=t.event_id
-    where t.status='issued' and t.holder_user_id is not null and b.status='confirmed' and b.payment_status in ('not_required','verified')
-      and e.status='published' and (e.review_status is null or e.review_status='approved') and e.start_date>now()
-      and ((e.start_date>now()+interval '23 hours' and e.start_date<=now()+interval '24 hours')
-        or (e.start_date>now()+interval '1 hour' and e.start_date<=now()+interval '2 hours'))
-  loop
-    v_slot:=case when r.start_date<=now()+interval '2 hours' then '2h' else '24h' end;
-    if public.enqueue_user_notification(r.user_id,'reminders','event_reminder_'||v_slot,
-      case when v_slot='2h' then 'Your event is coming up' else 'Your event is tomorrow' end,
-      left(r.title,700)||' starts at '||to_char(r.start_date at time zone 'UTC','YYYY-MM-DD HH24:MI')||' UTC.',
-      'event',r.event_id,'event-reminder:'||r.event_id::text||':'||r.user_id::text||':'||v_slot||':'||r.start_date::text,
-      jsonb_build_object('event_start_at',r.start_date)) is not null then v_count:=v_count+1; end if;
-  end loop;
-  return v_count;
-end;
-$$;
-revoke all on function public.enqueue_due_event_reminders() from public, anon, authenticated;
-grant execute on function public.enqueue_due_event_reminders() to service_role;
+  if pg_catalog.to_regclass('public.notifications') is not null
+    and pg_catalog.to_regprocedure('public.enqueue_user_notification(uuid,text,text,text,text,text,uuid,text,jsonb)') is not null then
+    execute $reminder_rpc$
+      create or replace function public.enqueue_due_event_reminders()
+      returns integer language plpgsql security definer set search_path = '' as $reminder_body$
+      declare r record; v_count integer:=0; v_slot text;
+      begin
+        if auth.role() is distinct from 'service_role' then raise exception 'Trusted reminder worker required'; end if;
+        for r in select distinct t.holder_user_id as user_id,e.id as event_id,e.title,e.start_date
+          from public.tickets t join public.bookings b on b.id=t.booking_id join public.events e on e.id=t.event_id
+          where t.status='issued' and t.holder_user_id is not null and b.status='confirmed' and b.payment_status in ('not_required','verified')
+            and e.status='published' and (e.review_status is null or e.review_status='approved') and e.start_date>now()
+            and ((e.start_date>now()+interval '23 hours' and e.start_date<=now()+interval '24 hours')
+              or (e.start_date>now()+interval '1 hour' and e.start_date<=now()+interval '2 hours'))
+        loop
+          v_slot:=case when r.start_date<=now()+interval '2 hours' then '2h' else '24h' end;
+          if public.enqueue_user_notification(r.user_id,'reminders','event_reminder_'||v_slot,
+            case when v_slot='2h' then 'Your event is coming up' else 'Your event is tomorrow' end,
+            left(r.title,700)||' starts at '||to_char(r.start_date at time zone 'UTC','YYYY-MM-DD HH24:MI')||' UTC.',
+            'event',r.event_id,'event-reminder:'||r.event_id::text||':'||r.user_id::text||':'||v_slot||':'||r.start_date::text,
+            jsonb_build_object('event_start_at',r.start_date)) is not null then v_count:=v_count+1; end if;
+        end loop;
+        return v_count;
+      end;
+      $reminder_body$;
+    $reminder_rpc$;
+    execute 'revoke all on function public.enqueue_due_event_reminders() from public, anon, authenticated';
+    execute 'grant execute on function public.enqueue_due_event_reminders() to service_role';
+  end if;
+end
+$optional_functions$;
 
 create or replace function public.guard_event_review_fields()
 returns trigger language plpgsql security definer set search_path = ''
