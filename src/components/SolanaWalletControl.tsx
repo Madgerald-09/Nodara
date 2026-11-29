@@ -1,6 +1,7 @@
-import { useConnectedWallet, useConnect, useDisconnect, useWalletStatus, useWallets } from '@solana/kit-plugin-wallet/react'
+import { useConnectedWallet, useConnect, useDisconnect, useIsWalletReady, useWalletStatus, useWallets } from '@solana/kit-plugin-wallet/react'
 import { useClient } from '@solana/react'
 import type { ClientWithWallet } from '@solana/kit-plugin-wallet'
+import { useState } from 'react'
 
 export function SolanaWalletControl() {
   const [actionError, setActionError] = useState('')
@@ -8,6 +9,7 @@ export function SolanaWalletControl() {
   const wallets = useWallets(client)
   const connected = useConnectedWallet(client)
   const status = useWalletStatus(client)
+  const walletReady = useIsWalletReady(client)
   const connect = useConnect(client)
   const disconnect = useDisconnect(client)
 
@@ -23,7 +25,7 @@ export function SolanaWalletControl() {
 
   return <div className="solana-wallet-control">
     <label className="sr-only" htmlFor="solana-wallet-select">Choose a Solana wallet</label>
-    <select id="solana-wallet-select" aria-label="Choose a Solana wallet" disabled={status === 'pending' || connect.isRunning} defaultValue="" onChange={event => {
+    <select id="solana-wallet-select" aria-label="Choose a Solana wallet" disabled={!walletReady || connect.isRunning} defaultValue="" onChange={event => {
       const wallet = wallets.find(item => item.name === event.target.value)
       if (wallet) {
         setActionError('')
@@ -31,10 +33,10 @@ export function SolanaWalletControl() {
       }
       event.currentTarget.value = ''
     }}>
-      <option value="">{status === 'pending' ? 'Checking wallet…' : connect.isRunning ? 'Connecting…' : wallets.length ? 'Connect Devnet wallet' : 'No compatible wallet found'}</option>
+      <option value="">{!walletReady || status === 'reconnecting' ? 'Checking for wallets…' : connect.isRunning ? 'Connecting…' : wallets.length ? 'Connect Devnet wallet' : 'No compatible wallet found'}</option>
       {wallets.map(wallet => <option key={wallet.name} value={wallet.name}>{wallet.name}</option>)}
     </select>
+    {walletReady && !wallets.length && <div className="wallet-empty-help"><p>No Wallet Standard Solana wallet was detected in this browser. Install or enable one, then reload. On a phone, open NODARA inside your wallet app’s browser.</p><div className="wallet-help-actions"><a href="https://phantom.app/download" target="_blank" rel="noopener noreferrer">Get Phantom</a><a href="https://www.solflare.com/download/" target="_blank" rel="noopener noreferrer">Get Solflare</a><button type="button" onClick={() => window.location.reload()}>Retry detection</button></div></div>}
     {actionError && <small role="alert">{actionError}</small>}
   </div>
 }
-import { useState } from 'react'

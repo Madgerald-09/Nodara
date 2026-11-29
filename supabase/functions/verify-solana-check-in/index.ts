@@ -3,7 +3,7 @@ import { PublicKey } from 'npm:@solana/web3.js@1.98.4'
 import { assertCheckInAccountState, assertCheckInInstruction, deriveCheckInPdas } from './verification.ts'
 
 const PROGRAM_ID = new PublicKey('CrNexJmcsgEnjAUW3fLeMQNP1k8kcSGm1wn8vYKBUwf')
-const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
+const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 const headers = { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info' }
 
 Deno.serve(async request => {

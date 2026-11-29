@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { PublicKey } from 'npm:@solana/web3.js@1.98.4'
 
 const PROGRAM_ID = new PublicKey('CrNexJmcsgEnjAUW3fLeMQNP1k8kcSGm1wn8vYKBUwf')
-const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
+const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 // These discriminators are taken from the bundled Anchor 0.30.1 IDL for this exact deployment.
 const CREATE_EVENT = Uint8Array.from([49, 219, 29, 203, 22, 98, 100, 87])
 const REGISTER_TICKET = Uint8Array.from([109, 13, 236, 88, 213, 108, 159, 122])

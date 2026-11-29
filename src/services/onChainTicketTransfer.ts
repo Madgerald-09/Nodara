@@ -8,7 +8,7 @@ import type { NodaraTickets } from '../idl/nodara_tickets'
 import { solanaConfigurationError, solanaProgramConfigurationError, solanaProgramId, solanaRpcUrl, solanaTicketIdl } from '../lib/solana'
 import { supabase } from '../lib/supabase'
 
-const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
+const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 const PROGRAM_ID = new PublicKey(solanaProgramId ?? solanaTicketIdl.address)
 
 export type ConnectedSolanaWallet = { account: WalletAccount; wallet: UiWallet }
@@ -55,7 +55,8 @@ export async function transferTicketOnDevnet(input: { ticketId: string; eventId:
     .accountsStrict({ currentOwner: sender, event: eventPda, ticket: ticketPda, recipient, receipt: receiptPda, systemProgram: SystemProgram.programId }).transaction()
   transaction.feePayer = sender
   transaction.recentBlockhash = (await connection.getLatestBlockhash('confirmed')).blockhash
-  const simulation = await connection.simulateTransaction(transaction, [])
+  // Simulate program execution before requesting the current owner's signature.
+  const simulation = await connection.simulateTransaction(transaction)
   if (simulation.value.err) throw new Error(`Devnet simulation rejected this transfer: ${simulation.value.logs?.slice(-4).join(' ') || JSON.stringify(simulation.value.err)}`)
   const feeLamports = await connection.getFeeForMessage(transaction.compileMessage(), 'confirmed')
   const fee = feeLamports.value === null ? 'unknown' : `${(feeLamports.value / 1_000_000_000).toFixed(6)} SOL`

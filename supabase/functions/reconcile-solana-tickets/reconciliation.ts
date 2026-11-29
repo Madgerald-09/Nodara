@@ -1,6 +1,6 @@
 import { PublicKey } from 'npm:@solana/web3.js@1.98.4'
 
-export const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
+export const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 export const PROGRAM_ID = 'CrNexJmcsgEnjAUW3fLeMQNP1k8kcSGm1wn8vYKBUwf'
 export const ACCOUNT_DISCRIMINATORS = {
   event: Uint8Array.from([150, 209, 156, 235, 9, 198, 56, 184]),

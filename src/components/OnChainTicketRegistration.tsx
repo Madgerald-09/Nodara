@@ -80,7 +80,7 @@ export function OnChainTicketRegistration({ eventId, ticketId, ticketStatus }: {
     <button type="button" className="organiser-quiet" disabled={busy || !connected?.signer || ticketStatus !== 'issued'} onClick={() => void register()}>
       {busy ? 'Waiting for Devnet…' : !connected?.signer ? 'Connect organiser wallet above' : 'Register on Devnet'}
     </button>
-    <small>The entered wallet becomes the on-chain owner. NODARA does not yet verify that the attendee controls it. Ask only for a public address; never request a seed phrase or private key.</small>
+    <small>The entered wallet becomes the on-chain owner. NODARA does not verify that the attendee controls it at registration; the recipient must later prove wallet control to claim the ticket. Transfers start disabled unless the event organiser enables them on Devnet. Ask only for a public address; never request a seed phrase or private key.</small>
     {message && <small className="form-success" role="status">{message}</small>}
     {error && <small className="form-error" role="alert">{error}</small>}
   </div>

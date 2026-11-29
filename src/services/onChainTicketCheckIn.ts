@@ -8,7 +8,7 @@ import type { NodaraTickets } from '../idl/nodara_tickets'
 import { solanaConfigurationError, solanaProgramConfigurationError, solanaProgramId, solanaRpcUrl, solanaTicketIdl } from '../lib/solana'
 import { supabase } from '../lib/supabase'
 
-const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
+const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 const PROGRAM_ID = new PublicKey(solanaProgramId ?? solanaTicketIdl.address)
 export type CheckInWallet = { account: WalletAccount; wallet: UiWallet }
 export type PendingOnChainCheckIn = { ticketId: string; eventId: string; signature: string; organizerWallet: string; ticketAccount: string; eventAccount: string }
@@ -52,7 +52,8 @@ export async function checkInTicketOnDevnet(input: {
   transaction.feePayer = organizerKey
   const lifetime = await connection.getLatestBlockhash('confirmed')
   transaction.recentBlockhash = lifetime.blockhash
-  const simulation = await connection.simulateTransaction(transaction, [])
+  // Simulate program execution before requesting the organiser's signature.
+  const simulation = await connection.simulateTransaction(transaction)
   if (simulation.value.err) {
     const reason = simulation.value.logs?.slice(-4).join(' ') || JSON.stringify(simulation.value.err)
     throw new Error(checkInError(new Error(`Devnet simulation rejected check-in: ${reason}`)))

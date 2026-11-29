@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { PublicKey } from 'npm:@solana/web3.js@1.98.4'
 
 const PROGRAM_ID = new PublicKey('CrNexJmcsgEnjAUW3fLeMQNP1k8kcSGm1wn8vYKBUwf')
-const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
+const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 // Anchor 0.30.1 IDL values bundled in src/idl/nodara_tickets.json.
 const TRANSFER_TICKET = Uint8Array.from([191, 184, 74, 239, 164, 172, 188, 32])
 const SYSTEM_PROGRAM = '11111111111111111111111111111111'

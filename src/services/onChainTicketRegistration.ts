@@ -9,7 +9,7 @@ import type { NodaraTickets } from '../idl/nodara_tickets'
 import { solanaConfigurationError, solanaProgramConfigurationError, solanaProgramId, solanaRpcUrl, solanaTicketIdl } from '../lib/solana'
 import { supabase } from '../lib/supabase'
 
-const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
+const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 const PROGRAM_ID = new PublicKey(solanaProgramId ?? solanaTicketIdl.address)
 
 export type ChainRegistrationResult = {
@@ -81,18 +81,29 @@ export async function registerExistingTicketOnDevnet(input: {
   if (existingEvent) {
     if (!existingEvent.owner.equals(PROGRAM_ID)) throw new Error('The event PDA is owned by an unexpected program.')
     const eventRecord = await program.account.eventRecord.fetch(eventPda)
+    if (!Buffer.from(eventRecord.eventId).equals(eventId)) throw new Error('The on-chain event ID does not match this NODARA event.')
     if (!eventRecord.organizer.equals(organizer)) throw new Error('This event is already registered by a different Solana wallet.')
   } else {
-    const approved = window.confirm(`Register this ticket on Devnet? The ticket will be assigned to ${owner.toBase58()}. This NODARA release does not provide ticket transfers. This is also the first registration for this event, so the connected organiser wallet will be permanently recorded as its on-chain organiser. Devnet fees apply.`)
-    if (!approved) throw new Error('Registration cancelled. No wallet request was sent.')
     transaction.add(await program.methods.createEvent([...eventId], false)
       .accountsStrict({ organizer, event: eventPda, systemProgram: SystemProgram.programId }).instruction())
   }
-  if (existingEvent && !window.confirm(`Register this ticket on Devnet? It will be assigned to ${owner.toBase58()}. This NODARA release does not provide ticket transfers. Devnet fees apply.`)) {
-    throw new Error('Registration cancelled. No wallet request was sent.')
-  }
   transaction.add(await program.methods.registerTicket([...ticketId])
     .accountsStrict({ organizer, event: eventPda, initialOwner: owner, ticket: ticketPda, systemProgram: SystemProgram.programId }).instruction())
+
+  transaction.feePayer = organizer
+  const latestBlockhash = await connection.getLatestBlockhash('confirmed')
+  transaction.recentBlockhash = latestBlockhash.blockhash
+  // No organiser private key is available to the app; simulate instruction execution without signature verification.
+  // The wallet must still sign the real transaction submitted below.
+  const simulation = await connection.simulateTransaction(transaction)
+  if (simulation.value.err) {
+    throw new Error(`Devnet simulation rejected ticket registration: ${simulation.value.logs?.slice(-4).join(' ') || JSON.stringify(simulation.value.err)}`)
+  }
+  const feeResult = await connection.getFeeForMessage(transaction.compileMessage(), 'confirmed')
+  const fee = feeResult.value === null ? 'unknown' : `${(feeResult.value / 1_000_000_000).toFixed(6)} SOL`
+  const firstEventRegistration = !existingEvent
+  const confirmation = `Devnet simulation passed. Register this ticket for ${owner.toBase58()}? The connected wallet will pay the network fee (estimated ${fee}) and account rent. ${firstEventRegistration ? 'This first registration permanently records your wallet as the on-chain event organiser. Transfers start disabled; the organiser can change that policy later in the event controls.' : 'Transfers remain governed by the on-chain event policy.'}`
+  if (!window.confirm(confirmation)) throw new Error('Registration cancelled. No wallet signature was requested.')
 
   let signature: string
   try {
