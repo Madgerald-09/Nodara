@@ -26,8 +26,8 @@ import { downloadEventCalendar, publicEventUrl } from './services/eventSharing'
 import { ReportContentAction } from './components/ReportContentAction'
 import { NotificationBell } from './components/NotificationBell'
 
-const OrganiserApp = lazy(() => import('./pages/OrganiserApp').then(module => ({ default: module.OrganiserApp })))
-const MyTicketsApp = lazy(() => import('./pages/MyTicketsApp').then(module => ({ default: module.MyTicketsApp })))
+const OrganiserRoute = lazy(() => import('./pages/OrganiserRoute').then(module => ({ default: module.OrganiserRoute })))
+const MyTicketsRoute = lazy(() => import('./pages/MyTicketsRoute').then(module => ({ default: module.MyTicketsRoute })))
 const PaymentReturnApp = lazy(() => import('./pages/PaymentReturnApp').then(module => ({ default: module.PaymentReturnApp })))
 const AccountProfileSettings = lazy(() => import('./pages/AccountProfileSettings').then(module => ({ default: module.AccountProfileSettings })))
 const SavedEventsApp = lazy(() => import('./pages/SavedEventsApp').then(module => ({ default: module.SavedEventsApp })))
@@ -611,7 +611,7 @@ function HomePage({ navigate, allEvents = false }: { navigate: NavigateFunction;
   }, [selectedEventId])
 
   return <div className={allEvents ? 'app-shell all-events-page' : 'app-shell home-page'}>
-    <header className="topbar"><a className="brand" href="#home" aria-label="NODARA home"><NodaraLogo/></a>
+    <header className={menuOpen ? 'topbar menu-open' : 'topbar'}><a className="brand" href="#home" aria-label="NODARA home"><NodaraLogo/></a>
       <nav className={menuOpen ? 'main-nav open' : 'main-nav'} aria-label="Main navigation">
         <a href={allEvents ? '/' : '/events'} onClick={event => { event.preventDefault(); setMenuOpen(false); navigate(allEvents ? '/' : '/events') }}>Discover</a>
         <a href="/discover/assistant" onClick={event => { event.preventDefault(); setMenuOpen(false); navigate('/discover/assistant') }}>Ask NODARA</a>
@@ -712,9 +712,17 @@ function LazyPageFallback() { return <div className="saved-loading" role="status
 function App() {
   const [pathname, setPathname] = useState(() => window.location.pathname)
   const navigate = useCallback<NavigateFunction>((path) => {
-    window.history.pushState({}, '', path)
-    setPathname(path)
-    window.scrollTo({ top: 0, behavior: 'instant' })
+    const destination = new URL(path, window.location.href)
+    window.history.pushState({}, '', `${destination.pathname}${destination.search}${destination.hash}`)
+    setPathname(destination.pathname)
+    if (destination.hash) {
+      const targetId = decodeURIComponent(destination.hash.slice(1))
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }))
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }
   }, [])
 
   useEffect(() => {
@@ -724,8 +732,8 @@ function App() {
   }, [])
 
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return <Suspense fallback={<LazyPageFallback/>}><AdminPortal pathname={pathname} navigate={navigate}/></Suspense>
-  if (pathname.startsWith('/organiser')) return <Suspense fallback={<LazyPageFallback/>}><OrganiserApp pathname={pathname} navigate={navigate}/></Suspense>
-  if (pathname === '/my-tickets') return <Suspense fallback={<LazyPageFallback/>}><MyTicketsApp navigate={navigate}/></Suspense>
+  if (pathname.startsWith('/organiser')) return <Suspense fallback={<LazyPageFallback/>}><OrganiserRoute pathname={pathname} navigate={navigate}/></Suspense>
+  if (pathname === '/my-tickets') return <Suspense fallback={<LazyPageFallback/>}><MyTicketsRoute navigate={navigate}/></Suspense>
   if (pathname === '/payment/return') return <Suspense fallback={<LazyPageFallback/>}><PaymentReturnApp navigate={navigate}/></Suspense>
   if (pathname === '/account/profile') return <Suspense fallback={<LazyPageFallback/>}><AccountProfileSettings navigate={navigate}/></Suspense>
   if (pathname === '/notifications') return <Suspense fallback={<LazyPageFallback/>}><NotificationsApp navigate={navigate}/></Suspense>
