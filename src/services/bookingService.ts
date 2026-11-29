@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { getPaymentSetupAwareness } from './paymentAwareness'
 
 export type TicketTypeView = { id: string; name: string; description: string | null; price: number; currency: string; remaining: number | null; max_per_booking: number }
 export type BookingResult = { booking_id: string; booking_reference: string; status: 'confirmed' | 'payment_pending'; payment_status: string; total_amount: number; currency: string; expires_at: string | null; ticket_count: number }
@@ -38,21 +39,28 @@ export async function initializePaystackPayment(bookingId: string) {
   const { data, error } = await supabase.functions.invoke<PaymentInitialization>('initialize-paystack-payment', {
     body: { bookingId },
   })
-  return { payment: data ?? null, error: await getEdgeFunctionErrorMessage(error) }
+  const failure = await getEdgeFunctionFailure(error)
+  return { payment: data ?? null, error: failure?.message ?? null, errorCode: failure?.code ?? null }
 }
 
-async function getEdgeFunctionErrorMessage(error: unknown): Promise<string | null> {
+async function getEdgeFunctionFailure(error: unknown): Promise<{ message: string; code: string | null } | null> {
   if (!error) return null
   const functionError = error as { message?: unknown; context?: unknown }
   if (functionError.context instanceof Response) {
     try {
-      const body = await functionError.context.clone().json() as { error?: unknown }
-      if (typeof body.error === 'string' && body.error.length > 0 && body.error.length <= 320) return body.error
+      const body = await functionError.context.clone().json() as { error?: unknown; code?: unknown }
+      const code = typeof body.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(body.code) ? body.code : null
+      const awareness = getPaymentSetupAwareness(code)
+      if (awareness) return { message: awareness.message, code }
+      if (typeof body.error === 'string' && body.error.length > 0 && body.error.length <= 320) return { message: body.error, code }
     } catch {
       // Use the SDK message when the response body is absent or not JSON.
     }
   }
-  return typeof functionError.message === 'string' ? functionError.message : 'Payment setup could not be completed. Check the booking status before retrying.'
+  return {
+    message: typeof functionError.message === 'string' ? functionError.message : 'Payment setup could not be completed. Check the booking status before retrying.',
+    code: null,
+  }
 }
 
 export async function getBookingPaymentStatus(bookingId: string) {

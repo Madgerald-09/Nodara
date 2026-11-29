@@ -26,6 +26,22 @@ export type OwnProfileInput = {
   interest_categories: string[]
 }
 
+export async function uploadOwnProfileAvatar(file: File) {
+  const { user, error: authError } = await getOwnUser()
+  if (!user || authError) return { url: null as string | null, error: authError ?? new Error('Sign in to upload a profile image.') }
+  if (!supabase) return { url: null as string | null, error: unavailable() }
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/avif']
+  if (!allowedTypes.includes(file.type)) return { url: null, error: new Error('Choose a JPG, PNG, WebP, or AVIF image.') }
+  if (file.size > 5 * 1024 * 1024) return { url: null, error: new Error('Profile images must be 5 MB or smaller.') }
+  const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1]
+  const path = `${user.id}/${crypto.randomUUID()}.${extension}`
+  const { error } = await supabase.storage.from('profile-avatars').upload(path, file, {
+    cacheControl: '3600', contentType: file.type, upsert: false,
+  })
+  if (error) return { url: null, error }
+  return { url: supabase.storage.from('profile-avatars').getPublicUrl(path).data.publicUrl, error: null }
+}
+
 function unavailable() { return new Error('Supabase is not configured.') }
 
 async function getOwnUser() {

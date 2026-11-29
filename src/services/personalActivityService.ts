@@ -8,6 +8,10 @@ import type { PersonalBooking, PersonalMembership, PersonalTicketCheckin, Person
 export type PersonalActivityDashboardData = {
   userId: string
   displayName: string
+  email: string
+  avatarUrl: string | null
+  bio: string
+  location: string
   bookings: PersonalBooking[]
   bookingQuantities: Record<string, number>
   tickets: TicketView[]
@@ -86,6 +90,10 @@ export async function loadPersonalActivityDashboard() {
       userId: user.id,
       displayName: profileResult.profile?.full_name?.trim()
         || (typeof metadataName === 'string' ? metadataName.trim() : '') || 'Your activity',
+      email: user.email ?? '',
+      avatarUrl: profileResult.profile?.avatar_url ?? null,
+      bio: profileResult.profile?.bio ?? '',
+      location: profileResult.profile?.location ?? '',
       bookings,
       bookingQuantities,
       tickets,

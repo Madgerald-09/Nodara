@@ -6,6 +6,7 @@ import { getBookingPaymentStatus, getMyBookings, getMyTickets, initializePaystac
 import type { BookingPaymentStatus, TicketView } from '../services/bookingService'
 import { canRetryBookingPayment, canShowTicketQr, getPaymentViewState, getRefundStatusLabel, isDisplayableTicket, rememberPaymentBooking } from '../services/paymentPresentation'
 import { signIn } from '../services/authService'
+import { getPaymentSetupAwareness } from '../services/paymentAwareness'
 import { SolanaWalletControl } from '../components/SolanaWalletControl'
 import { ChainTicketCheck } from '../components/ChainTicketCheck'
 import { OnChainTicketTransfer } from '../components/OnChainTicketTransfer'
@@ -26,6 +27,7 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
   const [bookings, setBookings] = useState<BookingRow[]>([])
   const [paymentStatuses, setPaymentStatuses] = useState<Record<string, BookingPaymentStatus>>({})
   const [paymentErrors, setPaymentErrors] = useState<Record<string, string>>({})
+  const [paymentErrorCodes, setPaymentErrorCodes] = useState<Record<string, string>>({})
   const [paymentBusy, setPaymentBusy] = useState<Record<string, boolean>>({})
   const paymentBusyRef = useRef<Record<string, boolean>>({})
   const refundKeys = useRef<Record<string, string>>({})
@@ -53,6 +55,7 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
       setBookings(nextBookings)
       setPaymentStatuses({})
       setPaymentErrors({})
+      setPaymentErrorCodes({})
       setError(ticketResult.error ?? bookingResult.error ?? '')
       setLoading(false)
       const payableBookings = nextBookings.filter(booking => booking.payment_status !== 'not_required' || booking.status !== 'confirmed')
@@ -63,12 +66,16 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
         if (!active) return
         const statuses: Record<string, BookingPaymentStatus> = {}
         const errors: Record<string, string> = {}
+        const errorCodes: Record<string, string> = {}
         for (const [id, result] of results) {
           if (result.status) statuses[id] = result.status
           if (result.error) errors[id] = result.error
+          const code = result.status?.payment?.errorCode
+          if (code) errorCodes[id] = code
         }
         setPaymentStatuses(statuses)
         setPaymentErrors(errors)
+        setPaymentErrorCodes(errorCodes)
       })
     })
     return () => { active = false }
@@ -88,6 +95,8 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
     const result = await getBookingPaymentStatus(bookingId)
     if (result.status) setPaymentStatuses(current => ({ ...current, [bookingId]: result.status! }))
     setPaymentErrors(current => ({ ...current, [bookingId]: result.error ?? '' }))
+    const code = result.status?.payment?.errorCode
+    setPaymentErrorCodes(current => ({ ...current, [bookingId]: code ?? '' }))
   }
   const requestTicketRefund = async (paymentId: string, ticket: TicketView) => {
     if (refundBusy[ticket.ticket_id]) return
@@ -114,6 +123,7 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
     paymentBusyRef.current[booking.id] = true
     setPaymentBusy(current => ({ ...current, [booking.id]: true }))
     setPaymentErrors(current => ({ ...current, [booking.id]: '' }))
+    let initializationErrorCode = ''
     try {
       let authorizationUrl = paymentStatuses[booking.id]?.payment?.authorizationUrl ?? null
       let reference = paymentStatuses[booking.id]?.payment?.reference ?? ''
@@ -121,6 +131,7 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
         const initialized = await initializePaystackPayment(booking.id)
         authorizationUrl = initialized.payment?.authorizationUrl ?? null
         reference = initialized.payment?.reference ?? reference
+        initializationErrorCode = initialized.errorCode ?? ''
         if (initialized.error) throw new Error(initialized.error)
       }
       const url = authorizationUrl ? new URL(authorizationUrl) : null
@@ -129,6 +140,7 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
       window.location.assign(url.toString())
     } catch (cause) {
       setPaymentErrors(current => ({ ...current, [booking.id]: cause instanceof Error ? cause.message : 'Checkout could not be opened.' }))
+      setPaymentErrorCodes(current => ({ ...current, [booking.id]: initializationErrorCode }))
     } finally {
       paymentBusyRef.current[booking.id] = false
       setPaymentBusy(current => ({ ...current, [booking.id]: false }))
@@ -143,7 +155,8 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
       const paymentStatus = paymentStatuses[booking.id] ?? null
       const viewState = getPaymentViewState(paymentStatus)
       const labels = { awaiting_payment: 'Awaiting payment', processing: 'Payment processing', confirmed: 'Confirmed', failed: 'Payment failed', expired: 'Reservation expired', manual_review: 'Manual review required', refunded: 'Refunded', partially_refunded: 'Partially refunded' }
-      const canContinue = canRetryBookingPayment(booking, paymentStatus)
+        const canContinue = canRetryBookingPayment(booking, paymentStatus)
+        const paymentAwareness = getPaymentSetupAwareness(paymentErrorCodes[booking.id] || paymentStatus?.payment?.errorCode)
       const explanations = {
         awaiting_payment: 'No payment has been verified yet. Tickets are issued only after server-side confirmation.',
         processing: 'Payment is being checked. Refresh this status; do not start another booking.',
@@ -157,7 +170,8 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
       return <article className="pending-booking-card payment-booking-card" key={booking.id}>
         <div><span className={`status-badge ${viewState === 'confirmed' ? 'status-published' : viewState === 'failed' || viewState === 'expired' || viewState === 'refunded' ? 'status-cancelled' : 'status-draft'}`}>{labels[viewState]}</span><h2>{booking.event_title}</h2><p>Reference {booking.booking_reference} · Created {new Date(booking.created_at).toLocaleString()}</p></div>
         <strong>{new Intl.NumberFormat('en', { style: 'currency', currency: booking.currency }).format(booking.total_amount)}</strong>
-        <small>{paymentErrors[booking.id] ? `Status lookup: ${paymentErrors[booking.id]}` : explanations[viewState]}</small>
+        <small>{paymentErrors[booking.id] && !paymentAwareness ? `Status lookup: ${paymentErrors[booking.id]}` : explanations[viewState]}</small>
+        {paymentAwareness && <aside className="payment-awareness" role="status"><strong>{paymentAwareness.title}</strong><p>{paymentAwareness.message}</p></aside>}
         {(paymentStatus?.refunds ?? []).map((refund, index) => <small className="refund-status-line" key={`${booking.id}-refund-${index}`}>
           Refund {new Intl.NumberFormat('en', { style: 'currency', currency: refund.currency }).format(Number(refund.amountMinor) / 100)} · {getRefundStatusLabel(refund.status, refund.safeErrorCode)} · {new Date(refund.completedAt ?? refund.requestedAt).toLocaleString()}
         </small>)}
@@ -201,5 +215,5 @@ export function MyTicketsApp({ navigate }: { navigate: NavigateFunction }) {
 function TicketCard({ ticket, qrImage, canShowQr = false, qrBlockedMessage, onTransferred, canRefund, refundBusy, refundMessage, onRequestRefund }: { ticket: TicketView; qrImage?: string; canShowQr?: boolean; qrBlockedMessage?: string; onTransferred: (notice: string) => void; canRefund: boolean; refundBusy: boolean; refundMessage?: string; onRequestRefund: () => void }) {
   const statusLabel = ticket.ticket_status === 'checked_in' ? 'CHECKED IN' : ticket.ticket_status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED'
   const statusClass = ticket.ticket_status === 'cancelled' ? 'status-cancelled' : 'status-published'
-  return <article className="digital-ticket"><div className="digital-ticket-info"><span className={`status-badge ${statusClass}`}>{statusLabel}</span><h3>{ticket.event_title}</h3><p>{new Date(ticket.event_start).toLocaleString()} · {ticket.location}{ticket.venue ? ` · ${ticket.venue}` : ''}</p><p>{ticket.ticket_type} · Booking {ticket.booking_reference}</p><small>Ticket {ticket.ticket_id.slice(0, 8).toUpperCase()} · {ticket.blockchain_status === 'off_chain' ? 'Digital ticket · off-chain' : `Database status: ${ticket.blockchain_status}`}</small>{canRefund && <button className="organiser-button refund-request-button" disabled={refundBusy} onClick={onRequestRefund}>{refundBusy ? 'Requesting refund…' : 'Request ticket refund'}</button>}{refundMessage && <small className="refund-status-line" role="status">{refundMessage}</small>}<SolanaWalletControl/>{ticket.solana_ticket_account && <ChainTicketCheck ticketId={ticket.ticket_id} eventId={ticket.event_id} accountAddress={ticket.solana_ticket_account} eventAccountAddress={ticket.solana_event_account ?? null}/>}<OnChainTicketTransfer ticket={ticket} onTransferred={onTransferred}/></div><div className="ticket-qr">{canShowQr && qrImage ? <img src={qrImage} alt={`Secure ticket QR for ${ticket.event_title}`}/> : <span>{ticket.ticket_status === 'cancelled' ? 'Ticket cancelled' : qrBlockedMessage ?? 'Checking ticket status…'}</span>}</div></article>
+  return <article className="digital-ticket"><div className="digital-ticket-info"><span className={`status-badge ${statusClass}`}>{statusLabel}</span><h3>{ticket.event_title}</h3><p>{new Date(ticket.event_start).toLocaleString()} · {ticket.location}{ticket.venue ? ` · ${ticket.venue}` : ''}</p><p>{ticket.ticket_type} · Booking {ticket.booking_reference}</p><small>Ticket {ticket.ticket_id.slice(0, 8).toUpperCase()} · {ticket.blockchain_status === 'off_chain' ? 'Digital ticket · off-chain' : `Database status: ${ticket.blockchain_status}`}</small>{canRefund && <button className="organiser-button refund-request-button" disabled={refundBusy} onClick={onRequestRefund}>{refundBusy ? 'Requesting refund…' : 'Request ticket refund'}</button>}{refundMessage && <small className="refund-status-line" role="status">{refundMessage}</small>}{ticket.solana_ticket_account && <ChainTicketCheck ticketId={ticket.ticket_id} eventId={ticket.event_id} accountAddress={ticket.solana_ticket_account} eventAccountAddress={ticket.solana_event_account ?? null} expectedOwner={ticket.wallet_address ?? null}/>}<OnChainTicketTransfer ticket={ticket} onTransferred={onTransferred}/></div><div className="ticket-qr">{canShowQr && qrImage ? <img src={qrImage} alt={`Secure ticket QR for ${ticket.event_title}`}/> : <span>{ticket.ticket_status === 'cancelled' ? 'Ticket cancelled' : qrBlockedMessage ?? 'Checking ticket status…'}</span>}</div></article>
 }

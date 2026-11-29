@@ -10,6 +10,36 @@
 .wallet-help-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .wallet-help-actions a, .wallet-help-actions button { color: #a7f3d0; background: none; border: 0; padding: 2px 0; text-decoration: underline; font: inherit; cursor: pointer; }
 .solana-wallet-control select { max-width: 210px; padding: 9px 12px; border: 1px solid rgba(255,255,255,.13); border-radius: 8px; color: #edf5ef; background: #111914; font: inherit; }
+.solana-wallet-control { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.solana-wallet-control.is-connected { gap: 9px; padding: 5px 7px 5px 9px; border: 1px solid rgba(255,255,255,.1); border-radius: 6px; background: rgba(17,24,18,.82); }
+.solana-wallet-network { display: inline-flex; align-items: center; gap: 5px; color: #9ba99c; font-size: 8px; font-weight: 700; letter-spacing: .1em; }
+.solana-wallet-network i { width: 6px; height: 6px; border-radius: 50%; background: #46d878; box-shadow: 0 0 9px rgba(70,216,120,.55); }
+.solana-wallet-address { color: #e4ebe4; font: 500 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.solana-wallet-disconnect { padding: 6px 8px; border: 1px solid rgba(255,255,255,.1); border-radius: 4px; background: #151c16; color: #aeb8af; font: 500 9px 'DM Sans',sans-serif; cursor: pointer; transition: color .18s,border-color .18s,background .18s; }
+.solana-wallet-disconnect:hover:not(:disabled) { color: #fff; border-color: rgba(255,255,255,.24); background: #202a21; }
+.solana-wallet-disconnect:disabled { opacity: .6; cursor: wait; }
+.solana-wallet-connect { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 13px; border: 1px solid rgba(106,231,139,.4); border-radius: 5px; background: linear-gradient(135deg,rgba(34,197,94,.16),rgba(34,197,94,.07)); color: #adf2ba; font: 600 10px 'DM Sans',sans-serif; letter-spacing: .01em; cursor: pointer; transition: border-color .18s,background .18s,transform .18s; }
+.solana-wallet-connect:hover:not(:disabled) { border-color: rgba(106,231,139,.75); background: rgba(34,197,94,.2); transform: translateY(-1px); }
+.solana-wallet-connect:disabled { opacity: .58; cursor: wait; }
+.solana-wallet-connect-mark { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: rgba(118,242,158,.14); color: #79e993; }
+.solana-wallet-connect-mark svg { display: block; width: 15px; height: 15px; }
+.solana-wallet-control select { max-width: 150px; min-height: 36px; padding: 0 10px; border-radius: 5px; font-size: 9px; }
+.wallet-empty-help { position: relative; flex-basis: auto; max-width: none; color: #aeb9c9; font-size: 10px; }
+.wallet-empty-help summary { padding: 6px 8px; border: 1px solid rgba(255,255,255,.1); border-radius: 4px; color: #89968b; cursor: pointer; list-style: none; white-space: nowrap; transition: color .18s,border-color .18s; }
+.wallet-empty-help summary::-webkit-details-marker { display: none; }
+.wallet-empty-help summary::after { content: '+'; margin-left: 8px; color: #78df91; }
+.wallet-empty-help[open] summary::after { content: '−'; }
+.wallet-empty-help summary:hover { color: #dce5dd; border-color: rgba(255,255,255,.2); }
+.wallet-empty-content { position: absolute; z-index: 15; top: calc(100% + 9px); right: 0; width: min(310px,calc(100vw - 32px)); padding: 15px; border: 1px solid rgba(255,255,255,.12); border-radius: 7px; background: #111812; box-shadow: 0 16px 42px rgba(0,0,0,.45); }
+.wallet-empty-content p { margin: 0 0 12px; color: #a5b0a6; font-size: 10px; line-height: 1.65; }
+.wallet-empty-content .wallet-help-actions { gap: 14px; }
+.wallet-empty-content .wallet-help-actions a,.wallet-empty-content .wallet-help-actions button { font-size: 9px; }
+.wallet-network-note { display: block; margin-top: 10px; color: #718075; font-size: 9px; line-height: 1.5; }
+.solana-faucet-help { position: relative; color: #aeb9c9; font-size: 9px; }
+.solana-faucet-help summary { color: #a7f3d0; cursor: pointer; white-space: nowrap; }
+.solana-faucet-help > div { position: absolute; z-index: 16; top: calc(100% + 8px); right: 0; width: min(300px,calc(100vw - 32px)); padding: 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 7px; background: #111812; box-shadow: 0 16px 42px rgba(0,0,0,.45); }
+.solana-faucet-help p { margin: 0 0 9px; color: #a5b0a6; line-height: 1.55; }
+.solana-wallet-control :is(button,select,summary,a):focus-visible { outline: 2px solid #75e690; outline-offset: 3px; }
 .chain-ticket-check { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .chain-ticket-check small { overflow-wrap: anywhere; }
 .chain-transfer-control { display: grid; gap: 8px; margin-top: 10px; max-width: 400px; }
@@ -27,6 +57,10 @@
 @media (max-width: 760px) {
   .solana-wallet-control select { max-width: 150px; }
   .organiser-top-actions .solana-wallet-control { order: 2; }
+  .organiser-top-actions .solana-wallet-connect { min-height: 32px; padding: 0 9px; font-size: 9px; }
+  .organiser-top-actions .solana-wallet-network { display: none; }
+  .organiser-top-actions .solana-wallet-control.is-connected { gap: 6px; padding: 4px 5px 4px 7px; }
+  .organiser-top-actions .solana-wallet-address { font-size: 9px; }
 }
 @media (max-width: 600px) { .transferred-ticket-claim form { grid-template-columns: 1fr; } }
 .onchain-register-control,

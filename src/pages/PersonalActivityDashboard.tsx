@@ -170,11 +170,17 @@ export function PersonalActivityDashboard({ navigate }: { navigate: NavigateFunc
   }
 
   return <main className="activity-page">
-    <header className="activity-topbar"><button className="activity-brand" onClick={() => navigate('/')}><NodaraLogo/></button><nav aria-label="Account navigation"><button onClick={() => navigate('/saved-events')}>Saved events</button><button onClick={() => navigate('/my-tickets')}>My tickets</button><button onClick={() => navigate('/account/profile')}>Profile settings</button><button className="activity-nav-button" onClick={() => navigate('/')}>Discovery</button></nav></header>
+    <header className="activity-topbar"><button className="activity-brand" onClick={() => navigate('/')}><NodaraLogo/></button><nav aria-label="Account navigation"><button onClick={() => navigate('/saved-events')}>Saved events</button><button onClick={() => navigate('/my-tickets')}>My tickets</button><button onClick={() => navigate('/notifications')}>Notifications</button><button onClick={() => navigate('/account/privacy')}>Privacy &amp; data</button><button onClick={() => navigate('/account/profile')}>Profile settings</button><button className="activity-nav-button" onClick={() => navigate('/')}>Discovery</button></nav></header>
     <div className="activity-content">
       <div className="activity-heading"><div><span>YOUR ACCOUNT · PRIVATE</span><h1>{data?.displayName ?? 'Your activity'}<b>.</b></h1><p>Bookings, tickets and saved experiences linked to your signed-in account.</p></div><button className="activity-refresh" onClick={() => { setError(''); setLoading(true); setReload(value => value + 1) }}>Refresh activity</button></div>
       {error && <div className="activity-alert activity-alert-error" role="alert">{error}<button onClick={() => { setLoading(true); setReload(value => value + 1) }}>Retry</button></div>}
       {data?.warnings.map((warning, index) => <div className="activity-alert" role="status" key={`warning-${index}`}>{warning}</div>)}
+
+      {data && <section className="activity-profile-card" aria-label="Your account profile">
+        <div className="activity-profile-avatar">{data.avatarUrl ? <img src={data.avatarUrl} alt="" onError={event => { event.currentTarget.hidden = true }}/> : data.displayName.slice(0, 1).toUpperCase()}</div>
+        <div className="activity-profile-copy"><span>YOUR PRIVATE PROFILE</span><h2>{data.displayName}</h2><p>{data.email}</p>{data.bio && <p>{data.bio}</p>}{data.location && <small>{data.location}</small>}</div>
+        <button onClick={() => navigate('/account/profile')}>Edit profile</button>
+      </section>}
 
       <section className="activity-stats" aria-label="Activity overview">
         <StatCard label="Upcoming experiences" value={counts?.upcoming ?? 0}/><StatCard label="Past experiences" value={counts?.past ?? 0}/>

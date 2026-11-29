@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
 import { NodaraLogo } from '../components/NodaraLogo'
 import './AccountProfileSettings.css'
 import { supabase } from '../lib/supabase'
-import { fetchOwnProfile, profileInterestCategories, saveOwnPrivacyPreferences, saveOwnProfile } from '../services/accountProfileService'
+import { fetchOwnProfile, profileInterestCategories, saveOwnPrivacyPreferences, saveOwnProfile, uploadOwnProfileAvatar } from '../services/accountProfileService'
 import type { OwnProfile } from '../services/accountProfileService'
 import { defaultProfilePrivacyPreferences, readProfilePrivacyPreferences } from '../services/profilePrivacyPreferences'
 import type { ProfilePrivacyPreferences } from '../services/profilePrivacyPreferences'
@@ -18,6 +18,7 @@ export function AccountProfileSettings({ navigate }: { navigate: NavigateFunctio
   const [loading, setLoading] = useState(true)
   const [savingProfile, setSavingProfile] = useState(false)
   const [savingPrivacy, setSavingPrivacy] = useState(false)
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [interestsNotice, setInterestsNotice] = useState('')
@@ -62,6 +63,18 @@ export function AccountProfileSettings({ navigate }: { navigate: NavigateFunctio
     else setNotice('Your private profile settings have been saved.')
   }
 
+  const uploadAvatar = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    setUploadingAvatar(true); setError(''); setNotice('')
+    const result = await uploadOwnProfileAvatar(file)
+    setUploadingAvatar(false)
+    if (result.error || !result.url) { setError(describeError(result.error)); return }
+    setField('avatar_url', result.url)
+    setNotice('Image uploaded. Save your profile to apply it to your account.')
+  }
+
   const submitPrivacy = async () => {
     setSavingPrivacy(true); setError(''); setNotice('')
     const result = await saveOwnPrivacyPreferences(privacy)
@@ -81,12 +94,13 @@ export function AccountProfileSettings({ navigate }: { navigate: NavigateFunctio
           <div className="account-panel-title"><div><h2>Your profile information</h2><p>Only your signed-in account can read or edit these profile fields.</p></div><span className="private-pill">PRIVATE</span></div>
           <label>Display name<input value={form.full_name} onChange={event => setField('full_name', event.target.value)} maxLength={120} required autoComplete="name"/></label>
           <label>Username <span className="optional-label">optional</span><input value={form.username} onChange={event => setField('username', event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} maxLength={30} minLength={form.username ? 3 : undefined} autoComplete="off"/><small>Kept private in this experience. Use 3–30 lowercase letters, numbers, or underscores.</small></label>
-          <label>Profile image URL <span className="optional-label">optional</span><input type="url" value={form.avatar_url} onChange={event => setField('avatar_url', event.target.value)} placeholder="https://…"/><small>Secure HTTPS URLs only. File uploads are not configured.</small></label>
-          {form.avatar_url && <div className="account-avatar-preview"><img src={form.avatar_url} alt="Your profile preview" onError={event => { event.currentTarget.hidden = true }}/><span>Private profile image preview</span></div>}
+          <label className="account-avatar-upload">Upload profile picture<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={event => void uploadAvatar(event)} disabled={uploadingAvatar}/><small>{uploadingAvatar ? 'Uploading image…' : 'JPG, PNG, WebP or AVIF · 5 MB maximum. Upload your own image, then save your profile.'}</small></label>
+          <label>Or use a profile image URL <span className="optional-label">optional</span><input type="url" value={form.avatar_url} onChange={event => setField('avatar_url', event.target.value)} placeholder="https://…"/><small>Secure HTTPS URLs only.</small></label>
+          {form.avatar_url && <div className="account-avatar-preview"><img src={form.avatar_url} alt="Your profile preview" onError={event => { event.currentTarget.hidden = true }}/><span>Profile image preview</span></div>}
           <label>Biography <span className="optional-label">optional</span><textarea value={form.bio} onChange={event => setField('bio', event.target.value)} maxLength={500} rows={4}/><small>{form.bio.length}/500 characters</small></label>
           <label>Location <span className="optional-label">optional</span><input value={form.location} onChange={event => setField('location', event.target.value)} maxLength={160} autoComplete="off"/><small>Used only if you enable location-based discovery below. It is not shown on a public profile.</small></label>
           <fieldset className="account-interest-fieldset"><legend>Event interests</legend><p>Select categories for your personal recommendations. These are stored on your own profile row.</p>{interestsNotice&&<p className="account-settings-inline-warning">{interestsNotice}</p>}{profile.interestsAvailable ? <div className="account-interest-options">{profileInterestCategories.map(category => <label key={category} className={form.interest_categories.includes(category) ? 'account-interest-option selected' : 'account-interest-option'}><input type="checkbox" checked={form.interest_categories.includes(category)} onChange={() => toggleInterest(category)}/>{category}</label>)}</div> : <p className="account-settings-inline-warning">Interests are unavailable until the existing profile interest migration is installed.</p>}</fieldset>
-          <button className="account-settings-primary" disabled={savingProfile}>{savingProfile ? 'Saving profile…' : 'Save profile'}</button>
+          <button className="account-settings-primary" disabled={savingProfile || uploadingAvatar}>{savingProfile ? 'Saving profile…' : 'Save profile'}</button>
         </form>
         <form className="account-settings-panel account-privacy-form" onSubmit={event => { event.preventDefault(); void submitPrivacy() }}>
           <div className="account-panel-title"><div><h2>Privacy preferences</h2><p>These controls affect personal recommendations only. NODARA does not expose a public user directory or public profile from this page.</p></div><span className="private-pill">ACCOUNT ONLY</span></div>

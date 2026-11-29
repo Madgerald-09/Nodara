@@ -14,6 +14,8 @@ export type EventFilters = {
   dateTo?: string
   price?: DiscoveryPrice
   sort?: DiscoverySort
+  page?: number
+  pageSize?: number
 }
 export type EventStatus = EventRow['status']
 export type EventWriteInput = Pick<EventRow,
@@ -154,9 +156,9 @@ export async function cancelEvent(eventId: string) {
 }
 
 export async function fetchEvents(filters: EventFilters = {}, signal?: AbortSignal) {
-  if (!supabase) return { events: [] as EventView[], error: new Error('Supabase is not configured.') }
+  if (!supabase) return { events: [] as EventView[], count: 0, error: new Error('Supabase is not configured.') }
   const sort = getDiscoverySort(filters.sort ?? 'recommended')
-  let request = supabase.from('events').select('*').eq('status', 'published')
+  let request = supabase.from('events').select('*', { count: 'exact' }).eq('status', 'published')
   if (filters.category && filters.category !== 'All' && filters.category !== 'Any category') request = request.eq('category', filters.category)
   if (filters.country?.trim()) request = request.ilike('country', `%${filters.country.trim()}%`)
   if (filters.location?.trim() && filters.location !== 'Anywhere') request = request.ilike('location', `%${filters.location.trim()}%`)
@@ -177,8 +179,10 @@ export async function fetchEvents(filters: EventFilters = {}, signal?: AbortSign
   request = request.order(sort.column, { ascending: sort.ascending })
   if (filters.sort === 'price') request = request.order('start_date', { ascending: true })
   if (signal) request = request.abortSignal(signal)
-  const { data, error } = await request.limit(48)
-  return { events: (data ?? []).map(mapEvent), error }
+  const pageSize = Math.min(48, Math.max(1, filters.pageSize ?? 48))
+  const page = Math.max(1, filters.page ?? 1)
+  const { data, error, count } = await request.range((page - 1) * pageSize, page * pageSize - 1)
+  return { events: (data ?? []).map(mapEvent), count: count ?? 0, error }
 }
 
 export async function fetchEventById(id: string) {

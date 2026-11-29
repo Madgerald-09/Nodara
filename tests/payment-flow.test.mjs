@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { startBookingCheckout } from '../src/services/checkoutFlow.ts'
 import { canRetryBookingPayment, canShowTicketQr, findPaymentBooking, getPaymentViewState, isDisplayableTicket, rememberPaymentBooking } from '../src/services/paymentPresentation.ts'
 import { createSingleFlightGate } from '../src/services/singleFlightGate.ts'
+import { getPaymentSetupAwareness } from '../src/services/paymentAwareness.ts'
 
 const freeBooking = { booking_id: 'free-id', booking_reference: 'F-1', status: 'confirmed', payment_status: 'not_required', total_amount: 0, currency: 'NGN', expires_at: null, ticket_count: 1 }
 const paidBooking = { ...freeBooking, booking_id: 'paid-id', booking_reference: 'P-1', status: 'payment_pending', payment_status: 'pending', total_amount: 1200, ticket_count: 0 }
@@ -81,6 +82,15 @@ test('failed and refunded payments receive distinct presentation states', () => 
   assert.equal(getPaymentViewState(status({ payment: { status: 'failed' } })), 'failed')
   assert.equal(getPaymentViewState(status({ payment: { status: 'refunded' } })), 'refunded')
   assert.equal(getPaymentViewState(status({ payment: { status: 'partially_refunded' } })), 'partially_refunded')
+})
+
+test('payment setup awareness explains provider authorization without claiming the key is wrong', () => {
+  const notice = getPaymentSetupAwareness('PAYSTACK_CREDENTIALS_REJECTED')
+  assert.equal(notice.title, 'Online checkout needs attention')
+  assert.match(notice.message, /account status or API permissions/)
+  assert.doesNotMatch(notice.message, /secret key is incorrect/)
+  assert.match(notice.message, /no payment has been verified/i)
+  assert.equal(getPaymentSetupAwareness('UNKNOWN_PROVIDER_ERROR'), null)
 })
 
 test('failed payment can retry only while its original booking reservation is still valid', () => {

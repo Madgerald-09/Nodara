@@ -79,6 +79,10 @@ The organiser attendee page can register an existing issued ticket with the depl
 
 The app uses the generated Anchor IDL at `src/idl/nodara_tickets.json`, pinned to program `CrNexJmcsgEnjAUW3fLeMQNP1k8kcSGm1wn8vYKBUwf` and Solana Devnet. A mismatched `VITE_SOLANA_PROGRAM_ID` is rejected. Never enter a seed phrase or private key in NODARA.
 
+### Mobile wallet setup
+
+On mobile, open NODARA in the Phantom or Solflare in-app browser so the wallet can be discovered through Wallet Standard. The wallet setup panel includes direct links that open the current NODARA route inside either wallet; it intentionally omits URL query strings and fragments so session codes are not copied into wallet links. A separate browser session may require signing in to NODARA again. Connected wallets show a link to the official Devnet faucet and a copy-address action for test SOL. These links do not connect or sign automatically: users must still approve every wallet connection and transaction.
+
 ## Required Supabase setup
 
 The existing `202611260003_solana_ticketing.sql` migration provides the chain metadata columns and prevents authenticated clients from writing them. Apply that migration if it is not already applied. No new database migration is needed for this workflow.
