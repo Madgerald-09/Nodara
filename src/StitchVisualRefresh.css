@@ -775,6 +775,21 @@ img, video, canvas, svg { max-width: 100%; }
   .organiser-page .event-table-wrap { max-width: 100%; }
 }
 
+/* Event cover uploads and URL entry share space cleanly on desktop and stack on mobile. */
+.cover-image-options { display: flex; align-items: flex-end; gap: 14px; max-width: 900px; flex-wrap: wrap; }
+.cover-upload-field { display: grid; gap: 7px; min-width: min(100%, 250px); color: #c4cdc5; font-size: 9px; }
+.cover-upload-field input[type='file'] { min-height: 42px; padding: 8px; border: 1px solid var(--nodara-border); border-radius: 8px; color: var(--nodara-text); background: #070b11; }
+.cover-upload-field small { color: #8793a8; font-size: 10px; }
+.cover-or { padding: 0 2px 13px; color: #78849a; font-size: 11px; }
+.cover-image-options .cover-url-field { flex: 1 1 340px; max-width: none; }
+.image-upload-success { color: #a7f3d0; }
+.image-upload-error { width: fit-content; max-width: 100%; }
+@media (max-width: 620px) {
+  .cover-image-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .cover-or { padding: 0; }
+  .cover-image-options .cover-url-field { min-width: 0; }
+}
+
 @media (min-width: 761px) and (max-width: 1000px) {
   .organiser-page .organiser-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

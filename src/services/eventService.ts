@@ -2,6 +2,7 @@ import type { EventRow, EventView } from '../types/database'
 import { supabase } from '../lib/supabase'
 import { eventSearchFilter } from './searchUtils'
 import { getDiscoverySort, type DiscoveryPrice, type DiscoverySort } from './searchUtils'
+import { EVENT_IMAGE_FALLBACK, resolveEventImage } from './eventImages'
 
 export type EventFilters = {
   query?: string
@@ -211,6 +212,7 @@ export function mapEvent(row: EventRow): EventView {
   const date = new Date(row.start_date)
   const dateLabel = date.toLocaleDateString('en', { month: 'short', day: '2-digit' }).toUpperCase()
   const timeLabel = date.toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' }).toUpperCase()
+  const coverImage = resolveEventImage(row)
   return {
     id: row.id,
     slug: row.slug,
@@ -221,8 +223,8 @@ export function mapEvent(row: EventRow): EventView {
     city: row.location,
     country: row.country,
     price: row.price === 0 ? 'Free' : `From ${new Intl.NumberFormat('en', { style: 'currency', currency: row.currency }).format(row.price)}`,
-    image: row.cover_image ?? 'https://images.unsplash.com/photo-1523580494863-6f3031224c94?auto=format&fit=crop&w=900&q=85',
-    coverImage: row.cover_image,
+    image: coverImage ?? EVENT_IMAGE_FALLBACK,
+    coverImage,
     tag: row.category.toUpperCase(),
     description: row.description,
     address: row.address ?? '',

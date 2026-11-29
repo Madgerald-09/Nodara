@@ -7,6 +7,12 @@ export type EventRow = {
   description: string
   category: string
   cover_image: string | null
+  /** Optional legacy/import columns that may exist on older or externally synced rows. */
+  cover_image_url?: string | null
+  image_url?: string | null
+  image?: string | null
+  banner?: string | null
+  banner_url?: string | null
   source_url?: string | null
   registration_url?: string | null
   location: string
