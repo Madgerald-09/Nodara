@@ -85,8 +85,8 @@ export async function initializeBookingPayment(
     const safeError = error instanceof PaymentFlowError ? error.errorCode : 'PAYSTACK_UNAVAILABLE'
     const definiteRejection = error instanceof PaymentFlowError && error.httpStatus >= 400 && error.httpStatus < 500
     if (definiteRejection) {
-      await dependencies.failInitialization(payment.id, 'PAYSTACK_INIT_REJECTED')
-      throw new PaymentFlowError(502, 'PAYSTACK_INIT_REJECTED', 'Paystack rejected payment setup. You can retry from your booking.')
+      await dependencies.failInitialization(payment.id, safeError)
+      throw new PaymentFlowError(502, safeError, error.message)
     }
     await dependencies.markInitializationUnknown(payment.id, safeError)
     throw new PaymentFlowError(503, 'PAYSTACK_INIT_UNCERTAIN', 'Payment setup could not be confirmed. Check the booking status before retrying.')

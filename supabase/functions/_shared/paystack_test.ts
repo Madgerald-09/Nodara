@@ -1,6 +1,7 @@
 import { processPaystackWebhook, type PaymentForWebhook, type PaystackWebhookPayload, type WebhookDependencies } from './payment_webhook.ts'
 import { initializeBookingPayment } from './payment_initialization.ts'
 import {
+  classifyPaystackInitializationFailure,
   PaymentFlowError,
   verifyPaystackSignature,
   type BookingForPayment,
@@ -13,6 +14,21 @@ const BOOKING_ID = 'a0000000-0000-4000-8000-000000000001'
 const USER_ID = 'a0000000-0000-4000-8000-000000000002'
 const REF = 'NOD-TEST-REFERENCE'
 const GENERATED_REF = 'NOD-00000000000040008000000000000001'
+
+Deno.test('Paystack initialization rejection is reduced to safe diagnostic categories', () => {
+  const currency = classifyPaystackInitializationFailure(400, { message: 'Currency USD is not enabled for this integration' })
+  assert(currency.code === 'PAYSTACK_CURRENCY_UNAVAILABLE', 'currency rejection should be identified')
+  assert(!currency.message.includes('integration'), 'provider text must not be reflected into the client message')
+
+  const credentials = classifyPaystackInitializationFailure(401, { message: 'Invalid secret key' })
+  assert(credentials.code === 'PAYSTACK_CREDENTIALS_REJECTED', 'credential rejection should be identified')
+
+  const amount = classifyPaystackInitializationFailure(400, { message: 'Amount is below the minimum' })
+  assert(amount.code === 'PAYSTACK_AMOUNT_REJECTED', 'amount rejection should be identified')
+
+  const unknown = classifyPaystackInitializationFailure(400, { message: 'arbitrary provider content' })
+  assert(unknown.code === 'PAYSTACK_INIT_REJECTED' && !unknown.message.includes('arbitrary'), 'unknown provider text should remain private')
+})
 
 Deno.test('Paystack initialization derives amount and currency from booking data', async () => {
   let providerCalls = 0

@@ -38,7 +38,21 @@ export async function initializePaystackPayment(bookingId: string) {
   const { data, error } = await supabase.functions.invoke<PaymentInitialization>('initialize-paystack-payment', {
     body: { bookingId },
   })
-  return { payment: data ?? null, error: error?.message ?? null }
+  return { payment: data ?? null, error: await getEdgeFunctionErrorMessage(error) }
+}
+
+async function getEdgeFunctionErrorMessage(error: unknown): Promise<string | null> {
+  if (!error) return null
+  const functionError = error as { message?: unknown; context?: unknown }
+  if (functionError.context instanceof Response) {
+    try {
+      const body = await functionError.context.clone().json() as { error?: unknown }
+      if (typeof body.error === 'string' && body.error.length > 0 && body.error.length <= 320) return body.error
+    } catch {
+      // Use the SDK message when the response body is absent or not JSON.
+    }
+  }
+  return typeof functionError.message === 'string' ? functionError.message : 'Payment setup could not be completed. Check the booking status before retrying.'
 }
 
 export async function getBookingPaymentStatus(bookingId: string) {

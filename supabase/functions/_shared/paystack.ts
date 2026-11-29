@@ -66,6 +66,45 @@ export class PaymentFlowError extends Error {
   }
 }
 
+export type PaystackInitializationFailure = {
+  code: 'PAYSTACK_CREDENTIALS_REJECTED' | 'PAYSTACK_CURRENCY_UNAVAILABLE' | 'PAYSTACK_AMOUNT_REJECTED' | 'PAYSTACK_INIT_REJECTED'
+  message: string
+}
+
+/** Convert Paystack's untrusted error text into a small, safe diagnostic set. */
+export function classifyPaystackInitializationFailure(
+  httpStatus: number,
+  providerBody: unknown,
+): PaystackInitializationFailure {
+  const message = typeof providerBody === 'object' && providerBody !== null && 'message' in providerBody
+    && typeof providerBody.message === 'string'
+    ? providerBody.message.slice(0, 500).toLowerCase()
+    : ''
+
+  if (httpStatus === 401 || httpStatus === 403 || /invalid (secret )?key|unauthori[sz]ed|permission/.test(message)) {
+    return {
+      code: 'PAYSTACK_CREDENTIALS_REJECTED',
+      message: 'Paystack rejected the configured test credentials. Check that the Supabase PAYSTACK_SECRET_KEY is a valid test secret key.',
+    }
+  }
+  if (/currenc|usd|ngn|ghs|kes|zar|not supported|not enabled/.test(message)) {
+    return {
+      code: 'PAYSTACK_CURRENCY_UNAVAILABLE',
+      message: 'Paystack could not accept this event currency for the configured account. Check the account currency settings or ask the organiser to correct the ticket currency.',
+    }
+  }
+  if (/amount|minimum|below the minimum/.test(message)) {
+    return {
+      code: 'PAYSTACK_AMOUNT_REJECTED',
+      message: 'Paystack rejected this ticket amount. Check the amount and the minimum supported for this currency.',
+    }
+  }
+  return {
+    code: 'PAYSTACK_INIT_REJECTED',
+    message: 'Paystack rejected checkout setup. No payment was completed. Check the test account settings and try again.',
+  }
+}
+
 export function amountToMinorUnits(value: string | number, currency: string): number {
   const exponent = PAYSTACK_CURRENCY_EXPONENT[currency]
   if (exponent === undefined) throw new PaymentFlowError(422, 'UNSUPPORTED_CURRENCY', 'This ticket currency is not enabled for Paystack.')

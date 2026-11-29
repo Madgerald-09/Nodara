@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { initializeBookingPayment } from '../_shared/payment_initialization.ts'
-import { PAYSTACK_API, PaymentFlowError, paystackRequest } from '../_shared/paystack.ts'
+import { classifyPaystackInitializationFailure, PAYSTACK_API, PaymentFlowError, paystackRequest } from '../_shared/paystack.ts'
 
 const headers = {
   'content-type': 'application/json',
@@ -89,8 +89,11 @@ Deno.serve(async request => {
           }),
         })
         if (result.httpStatus < 200 || result.httpStatus >= 300 || result.body.status !== true) {
-          const status = result.httpStatus >= 400 && result.httpStatus < 500 ? 422 : 503
-          throw new PaymentFlowError(status, 'PAYSTACK_INIT_REJECTED', 'Paystack did not accept the payment request.')
+          if (result.httpStatus >= 400 && result.httpStatus < 500) {
+            const failure = classifyPaystackInitializationFailure(result.httpStatus, result.body)
+            throw new PaymentFlowError(422, failure.code, failure.message)
+          }
+          throw new PaymentFlowError(503, 'PAYSTACK_UNAVAILABLE', 'Paystack could not complete checkout setup. Check the booking status before retrying.')
         }
         return result.body
       },
